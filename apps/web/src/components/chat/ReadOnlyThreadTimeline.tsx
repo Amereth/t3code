@@ -34,8 +34,8 @@ const ignore = () => {};
 /**
  * A thread's own timeline, built from its projection alone and read-only: every action that would
  * reach the thread's environment (fork, revert, reply, diffs, files, other threads, shell,
- * approvals) is left out, so its control does not render. The guest page and a linked
- * environment's thread both show a thread this way.
+ * approvals) is left out, so its control does not render. A linked environment's thread shows
+ * this way.
  */
 export function ReadOnlyThreadTimeline(props: {
   /** Keys the list. It holds no ":" so the timeline finds no environment thread behind it. */
@@ -51,7 +51,6 @@ export function ReadOnlyThreadTimeline(props: {
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
   readonly onFileOpen: (file: ChatFileAttachment) => void;
   readonly renderHtmlRender: (row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode;
-  readonly renderFooter?: (items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) => ReactNode;
   /** What stands below the timeline, where the composer would. */
   readonly children: (controls: { readonly scrollToEnd: () => void }) => ReactNode;
 }) {
@@ -129,7 +128,6 @@ export function ReadOnlyThreadTimeline(props: {
             onIsAtEndChange={follow.onIsAtEndChangeStable}
             onViewportAttach={follow.attachTimelineViewport}
             onFooterGrow={follow.onTimelineFooterGrowStable}
-            footer={props.renderFooter?.(items) ?? null}
           />
         </SideThreadsOpenContext>
         {follow.showScrollToBottom ? (

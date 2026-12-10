@@ -109,7 +109,7 @@ export function TextGeneratorsSettings({
         {generators.length === 0 ? (
           <SettingsRow
             title={gt`No text generators yet`}
-            description={gt`Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.`}
+            description={gt`Add a model API to write commit messages, branch names, and other short text without starting a coding agent.`}
           />
         ) : null}
         {generators.map(([id, config]) => {
@@ -248,7 +248,7 @@ const STEPS = [msg({ context: "wizard step" })`Connect`, msg("Use it")] as const
 
 /** Text tasks a generator can write, in the order the settings pages show them. */
 const TASKS = [
-  { key: "textGenerationModelSelection", label: msg("Thread titles and other generated text") },
+  { key: "textGenerationModelSelection", label: msg("Default for generated text") },
   {
     key: "sourceControlWriterModelSelection",
     label: msg("Commit messages, pull requests, and branch names"),
@@ -351,7 +351,7 @@ function TextGeneratorWizard({
               ? gt`Edit ${{ name: textGeneratorDisplayName(existing, messages) }}`
               : gt`Add a text generator`
           }
-          description={gt`Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.`}
+          description={gt`Writes commit messages, branch names, and other short text without starting a coding agent. Your API key is stored on this environment.`}
         >
           <WizardSteps
             steps={STEPS.map((step) => messages(step))}

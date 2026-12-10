@@ -20,7 +20,6 @@ import { appAtomRegistry } from "../state/registry.ts";
 import { serverEnvironment } from "../state/server.ts";
 import { themeFor } from "../ui/theme.ts";
 import { republishAppShortcuts } from "../features/shortcuts/appShortcutsRuntime.ts";
-import { republishAgentActivityWidget } from "./agentActivityWidget.ts";
 import {
   buildSubscriptionUsageSnapshot,
   subscriptionUsageDeadlines,
@@ -112,8 +111,8 @@ function installSubscriptionUsageRefresh(): () => void {
 }
 
 /**
- * Publishes throttled, deferred subscription usage and agent activity snapshots to native
- * Home Screen widgets (iOS WidgetKit & Android AppWidgetProvider).
+ * Publishes throttled, deferred subscription usage snapshots to native Home Screen widgets
+ * (iOS WidgetKit & Android AppWidgetProvider).
  */
 export function WidgetSyncCoordinator() {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
@@ -158,8 +157,8 @@ export function WidgetSyncCoordinator() {
   ]);
 
   useEffect(() => {
-    republishAgentActivityWidget(resolve);
     republishAppShortcuts();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- republishes localized titles on a language switch
   }, [resolve]);
 
   return null;

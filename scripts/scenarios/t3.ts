@@ -44,13 +44,14 @@ export interface T3State {
   ) => Promise<string>;
   /**
    * Starts a thread in a project and plays one replayed turn per message before returning.
-   * `model` is a dev replay recording: showcase, todo-list, approval, question, multi-turn,
-   * command-output.
+   * Without `provider`, `model` is a dev replay recording: showcase, todo-list, approval,
+   * question, multi-turn, command-output.
    */
   readonly thread: (input: {
     readonly project: string;
     readonly title: string;
     readonly messages: ReadonlyArray<string>;
+    readonly provider?: string;
     readonly model?: string;
   }) => Promise<T3Thread>;
 }
@@ -201,14 +202,16 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     readonly project: string;
     readonly title: string;
     readonly messages: ReadonlyArray<string>;
+    readonly provider?: string;
     readonly model?: string;
   }) {
     // Exit code 2 means the turn waits for an answer, which a scenario may want to start from.
     const turn = (args: ReadonlyArray<string>) =>
       cli(["thread", ...args, "--wait", "--json"], [0, 2]);
     const [first = "Start", ...rest] = input.messages;
-    const replay = ["--provider", "devReplay", "--model", input.model ?? "multi-turn"];
-    // Until its first ACP probe finishes, the replay provider advertises only a placeholder model.
+    const provider = input.provider ?? "devReplay";
+    const replay = ["--provider", provider, "--model", input.model ?? "multi-turn"];
+    // Until its first ACP probe finishes, the provider advertises only a placeholder model.
     const started = yield* turn([
       "start",
       input.project,
@@ -220,7 +223,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       Effect.retry({
         schedule: Schedule.spaced("250 millis"),
         times: 40,
-        while: (error) => error.message.includes("is not advertised by provider devReplay"),
+        while: (error) => error.message.includes(`is not advertised by provider ${provider}`),
       }),
     );
     const { threadId } = yield* decodeLaunched(started.stdout);

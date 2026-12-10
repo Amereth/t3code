@@ -8,11 +8,9 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
@@ -22,16 +20,11 @@ import { PiDriver } from "./driver.ts";
 const layerTest = Layer.mergeAll(
   TestProviderHost.layer({
     cwd: "/machine",
-    settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },
+    settings: DEFAULT_SERVER_SETTINGS,
     runBackgroundWork: false,
   }),
   IdAllocator.layer,
   McpProviderSessions.layer,
-  ProviderLatestVersions.layer,
-  Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make(() => Effect.die("Unexpected HTTP")),
-  ),
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
 const decodeRequest = Schema.decodeSync(

@@ -1,3 +1,13 @@
+import type * as Electron from "electron";
+
+/**
+ * Chromium downloads a missing Hunspell dictionary from Google's CDN. A file address keeps that off
+ * the network: a dictionary already on disk still loads, and a missing one leaves spelling unchecked.
+ */
+export const preventDictionaryDownloads = (
+  session: Pick<Electron.Session, "setSpellCheckerDictionaryDownloadURL">,
+) => session.setSpellCheckerDictionaryDownloadURL("file:///dev/null/");
+
 /** The only Chromium locale packaged builds ship, so Electron seeds the spellchecker with it. */
 const PACKAGED_DEFAULT_LANGUAGE = "en-US";
 

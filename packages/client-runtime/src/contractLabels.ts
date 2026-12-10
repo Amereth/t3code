@@ -6,7 +6,6 @@ import {
   type BrowserImportFailureReason,
   isRuntimeModeAbove,
   managedCapabilityDenial as contractsManagedCapabilityDenial,
-  managedUpdatesDenial as contractsManagedUpdatesDenial,
   type ManagedPolicySummary,
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
@@ -74,28 +73,6 @@ export function projectCloneProgressSummary(
 }
 
 /** @public */
-export function managedUpdatesMessage(organization: string, resolve: M = mFallback): string {
-  return resolve(msg`${{ organization }} manages T3 Code updates.`);
-}
-
-/** @public */
-export function managedNightlyDeniedMessage(organization: string, resolve: M = mFallback): string {
-  return resolve(
-    msg`${{ organization }} manages T3 Code updates. Only stable releases can be installed.`,
-  );
-}
-
-/** @public */
-export function managedUpdatesDenial(
-  summary: ManagedPolicySummary | undefined,
-  resolve: M = mFallback,
-): string | undefined {
-  return summary !== undefined && contractsManagedUpdatesDenial(summary) !== undefined
-    ? managedUpdatesMessage(summary.organization, resolve)
-    : undefined;
-}
-
-/** @public */
 export function managedRuntimeModeCeilingMessage(
   organization: string,
   ceiling: RuntimeMode,
@@ -148,7 +125,6 @@ export function providerRuntimeModeLimitMessage(
 
 export type ManagedCapability =
   | "remoteClients"
-  | "connect"
   | "webhookTasks"
   | "browserCookieImport"
   | "previewTunnel"
@@ -164,8 +140,6 @@ function managedCapabilityDeniedMessage(
       return resolve(
         msg`${{ organization }}'s policy does not allow connecting from other devices.`,
       );
-    case "connect":
-      return resolve(msg`${{ organization }}'s policy does not allow T3 Connect.`);
     case "webhookTasks":
       return resolve(msg`${{ organization }}'s policy does not allow webhook tasks.`);
     case "browserCookieImport":

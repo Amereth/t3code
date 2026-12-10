@@ -7,7 +7,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import {
   AuthEnvironmentScope,
@@ -70,7 +69,6 @@ import {
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import { KEYBINDINGS_DEFAULTS_DIGEST } from "@t3tools/shared/keybindings";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
-import * as RelayClient from "@t3tools/shared/relayClient";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -101,8 +99,6 @@ import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointDiffQuery from "../src/checkpointing/CheckpointDiffQuery.ts";
-import * as NpmRelease from "../src/cloud/npmRelease.ts";
-import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as ServerConfigModule from "../src/config.ts";
 import * as DeviceService from "../src/device/DeviceService.ts";
 import * as ProcessDiagnostics from "../src/diagnostics/ProcessDiagnostics.ts";
@@ -113,9 +109,7 @@ import * as RemoteOpenTargets from "../src/environment/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../src/environmentTheme.ts";
 import { eventStreamResponse } from "../src/eventStreamResponse.ts";
-import * as FeedbackStore from "../src/feedback/FeedbackStore.ts";
 import * as GitWorkflowService from "../src/git/GitWorkflowService.ts";
-import * as GuestShareService from "../src/guest/GuestShareService.ts";
 import * as ServerHttp from "../src/http.ts";
 import * as IssueService from "../src/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../src/issue/IssueTrackerConnections.ts";
@@ -173,7 +167,6 @@ import * as ProviderAuthService from "../src/provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "../src/provider/providerInstallation.ts";
 import * as ProviderInstallationGate from "../src/provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../src/provider/ProviderInstanceRegistry.ts";
-import * as ProviderMaintenanceRunner from "../src/provider/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
 import * as PullRequestHttp from "../src/pullRequest/http.ts";
 import * as PullRequestReviewGuideService from "../src/pullRequest/PullRequestReviewGuideService.ts";
@@ -195,7 +188,6 @@ import * as SourceControlDiscovery from "../src/sourceControl/SourceControlDisco
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "../src/sourceControl/SourceControlSignIn.ts";
 import * as StorageCleanup from "../src/storageCleanup.ts";
-import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
@@ -1321,10 +1313,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(AcpRegistrySessions.AcpRegistrySessions)({}),
         Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
         Layer.mock(AgentSessionScanner.AgentSessionScanner)({}),
-        Layer.mock(AnalyticsService.AnalyticsService)({
-          record: () => Effect.succeed(false),
-          recordOwners: () => Effect.void,
-        }),
         Layer.mock(AntigravityInstallation.AntigravityInstallation)({
           managedDirectory: "/unused",
           supported: true,
@@ -1362,8 +1350,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
             { instanceId: CLAUDE_PROVIDER, snapshotForCwd: () => Effect.die("unused") } as never,
           ]),
         }),
-        Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),
-        Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
         Layer.mock(IssueService.IssueService)({}),
@@ -1371,7 +1357,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ThreadIssueService.ThreadIssueService)({}),
         Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
         Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
-        Layer.mock(RelayClient.RelayClient)({}),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
         Layer.mock(ReviewService.ReviewService)({
           getDiffPreview: () => Effect.succeed(reviewDiffFixture),
@@ -1380,14 +1365,10 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Workflows.layerDisabled,
         Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),
-        Layer.mock(FeedbackStore.FeedbackStore)({}),
         Layer.mock(SecretResolver.SecretResolver)({}),
-        Layer.mock(GuestShareService.GuestShareService)({}),
         Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
           enqueueCommand: (effect) => effect,
         }),
-        Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
-        Layer.mock(NpmRelease.NpmRelease)({}),
         Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),
         Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
         Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),

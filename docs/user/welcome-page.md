@@ -1,10 +1,10 @@
 # Welcome page
 
-The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects and conversations, and connect the mobile app. Only one ready agent is required to start.
+The Welcome page runs on a fresh local installation to help you verify an agent, and optionally import existing projects and conversations. Only one ready agent is required to start.
 
 - Reopen it anytime from **Settings → About → Welcome page → Open**.
 - To import more projects later, open **Settings → Projects → Import projects and their threads**. It scans the environment shown there and opens the full project list; pick another environment in Settings to import from it.
-- Hosted `app.t3.codes` skips this page and prompts you to sign in to T3 Connect and run `t3 connect` on your computer instead.
+- Hosted `app.t3.codes` skips this page. Instead it asks you to run `t3 pair` on your computer and add the pairing link.
 
 ## Agents
 
@@ -20,15 +20,11 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 
 - **Set up all**: Installs every agent that is not ready at the same time, then opens them one by one. When one is ready, the next one opens.
 - **Older servers**: When the computer cannot install or sign in for you, the step opens a terminal with the command typed in.
-- **Outdated or other agents**: **Update** or selecting the agent opens its page in **Settings → Providers**. **Browse** opens the ACP Registry.
+- **Incompatible or other agents**: An installed CLI version that T3 Code can't use shows **Update**, which opens its page in **Settings → Providers**. Selecting any other agent opens its page there too. **Browse** opens the ACP Registry.
 - **Desktop CLI**: Click **Add to PATH** if the `t3` command isn't yet on your shell `PATH`.
 - **From a chat**: When an agent is not installed or not signed in, its banner offers **Set up**, which opens this page with that agent's setup started.
 
-Projects and the phone open once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
-
-## Phone
-
-Select **Set up** to scan the QR code for iOS or Android, then sign in to T3 Connect on both devices. If T3 Connect is unavailable or disabled by policy, pair with a code from **Settings → Sharing & access**.
+Projects open once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
 
 ## Projects and conversation import
 

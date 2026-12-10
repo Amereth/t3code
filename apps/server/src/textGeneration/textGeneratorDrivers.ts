@@ -85,7 +85,6 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
   const response: HttpClientResponse.HttpClientResponse = yield* http.execute(request).pipe(
     // A redirect could carry the key to another origin.
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.mapError(
       (cause) =>
         new TextGeneratorRequestError({

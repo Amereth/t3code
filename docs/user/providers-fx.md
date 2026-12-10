@@ -2,7 +2,7 @@
 
 Run [fx](https://fx.sh) in T3 Code using the fx login and backends configured on your server machine. Requires **fx 0.0.13+** (macOS 15+ for releases after 0.0.13).
 
-## Set up and update
+## Set up
 
 1. Install fx on the server machine:
    ```bash
@@ -13,7 +13,7 @@ Run [fx](https://fx.sh) in T3 Code using the fx login and backends configured on
 
 All fx instances on a machine share that machine's fx login.
 
-- **Updates**: Click **Update now** in **Settings → Providers** for standalone (`fx upgrade`) or Homebrew (`fx-agent`) installs. Update mise, MacPorts, Nix, or dev-channel installs manually.
+- **Updates**: Update fx on the server machine (`fx upgrade` for standalone installs, or your package manager), then refresh **Settings → Providers**.
 
 ## Backends, models, skills, and MCP
 
@@ -36,4 +36,4 @@ All fx instances on a machine share that machine's fx login.
 ## Sub-agents and limitations
 
 - **Sub-agents**: Shown as child threads with their task and summarized reply (individual steps are hidden). fx does not forward sub-agent permission prompts—use **Auto** or **Full access** so sub-agents don't stall waiting for approval.
-- **Not supported**: **Auto-accept edits**, and T3 Code text generation (titles, commit messages, PR descriptions, branch names)—pick another provider for those.
+- **Not supported**: **Auto-accept edits**, and T3 Code text generation (titles, commit messages, PR descriptions, branch names). fx threads keep their default titles; pick another provider for the rest.

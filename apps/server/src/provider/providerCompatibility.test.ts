@@ -122,7 +122,7 @@ describe("provider compatibility", () => {
     }
   });
 
-  it("relaxes remote policy without losing probe errors, and falls back when a policy is omitted", () => {
+  it("relaxes a policy without losing probe errors, and falls back when a policy is omitted", () => {
     const broken = applyProviderCompatibility(provider, [], [policy]);
     assert.strictEqual(broken.compatibilityAdvisory?.status, "broken");
     const relaxed = { ...policy, ranges: [{ range: ">=0.0.0", status: "supported" as const }] };

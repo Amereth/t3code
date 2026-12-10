@@ -26,9 +26,9 @@ const DOC_RULES = [
   {
     files: "docs/internals/04_environment-auth.md",
     applyTo:
-      "{apps/server/src/auth,apps/server/src/mcp,apps/server/src/guest,apps/server/src/assets,apps/server/src/workspace}/**/*.ts",
+      "{apps/server/src/auth,apps/server/src/mcp,apps/server/src/assets,apps/server/src/workspace}/**/*.ts",
     instructions:
-      "Hold auth, MCP, guest link, and filesystem boundary changes to docs/internals/04_environment-auth.md.",
+      "Hold auth, MCP, asset, and filesystem boundary changes to docs/internals/04_environment-auth.md.",
   },
   {
     files: "docs/internals/05_remote.md",
@@ -38,29 +38,24 @@ const DOC_RULES = [
       "Hold remote route, peer link, SSH, and preview tunnel changes to docs/internals/05_remote.md.",
   },
   {
-    files: "docs/internals/06_t3-connect.md",
-    applyTo: "{infra/relay/src,apps/server/src/cloud}/**/*.ts",
-    instructions: "Hold relay and T3 Connect changes to docs/internals/06_t3-connect.md.",
-  },
-  {
     files: "SECURITY.md",
     applyTo:
-      "{apps/server/src/auth,apps/server/src/mcp,apps/server/src/guest,apps/server/src/assets,apps/server/src/peer,apps/server/src/cloud,apps/server/src/policy,infra/relay/src}/**/*.ts",
+      "{apps/server/src/auth,apps/server/src/mcp,apps/server/src/assets,apps/server/src/peer,apps/server/src/cloud,apps/server/src/policy}/**/*.ts",
     instructions:
       "Check security boundary changes against the trust model and real-finding criteria in SECURITY.md.",
   },
   {
     files: "docs/internals/07_server-updates.md",
     applyTo:
-      "apps/server/src/{serviceLauncher.ts,desktopUpdate/**,cloud/serviceSelectionLock.ts,orchestration-v2/ProviderRuntimeRecoveryService.ts,orchestration-v2/RestartContinuation.ts}",
+      "apps/server/src/{serviceLauncher.ts,cloud/serviceSelectionLock.ts,orchestration-v2/ProviderRuntimeRecoveryService.ts,orchestration-v2/RestartContinuation.ts}",
     instructions:
-      "Hold update, rollback, and restart-recovery changes to docs/internals/07_server-updates.md.",
+      "Hold launcher and restart-recovery changes to docs/internals/07_server-updates.md.",
   },
   {
     files: "docs/internals/08_product-analytics.md",
-    applyTo: "{apps/server/src/telemetry,apps/server/src/feedback}/**/*.ts",
+    applyTo: "{apps,packages}/**/*.{ts,tsx}",
     instructions:
-      "Hold analytics identity, attribution, and privacy boundaries to docs/internals/08_product-analytics.md.",
+      "Flag any new outbound network request against docs/internals/08_product-analytics.md: it must follow from a feature the user turned on or an action they took, and be listed in docs/user/telemetry.md.",
   },
   {
     files: "docs/internals/09_connection-runtime.md",

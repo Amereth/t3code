@@ -32,15 +32,12 @@ export function assertClaudeMcpToolPresentationOutput(
 
   assert.equal(scrape?.status, "completed");
   assert.equal(scrape?.title, "Firecrawl scrape");
-  assert.deepEqual(scrape?.toolIcon, scrape?.toolSource?.icon);
+  // Claude's `icon_url` names Google's favicon service, so no icon is shown for it.
+  assert.equal(scrape?.toolIcon, undefined);
   assert.deepEqual(scrape?.toolSource, {
     key: "mcp:firecrawl",
     name: "Firecrawl",
     kind: "integration",
-    icon: {
-      _tag: "themed-logo",
-      logoUrl: "https://www.google.com/s2/favicons?domain=firecrawl.dev&sz=64",
-    },
   });
 
   assert.equal(map?.status, "completed");

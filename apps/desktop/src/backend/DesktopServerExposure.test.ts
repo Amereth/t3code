@@ -78,7 +78,6 @@ function layerEnvironmentFor(baseDir: string, env: Record<string, string | undef
     appPath: "/repo",
     isPackaged: true,
     resourcesPath: "/missing/resources",
-    runningUnderArm64Translation: false,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(

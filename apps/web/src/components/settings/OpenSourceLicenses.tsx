@@ -69,6 +69,8 @@ const licenseManifestAtom = Atom.make(
           }),
         ),
     }),
+    // The hosted app's static host is not the user's environment, so no trace headers go to it.
+    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.provide(FetchHttpClient.layer),
   ),
 ).pipe(Atom.withLabel("settings:open-source-licenses"));

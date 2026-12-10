@@ -304,7 +304,6 @@ const make = Effect.gen(function* () {
   const send = (request: HttpClientRequest.HttpClientRequest) =>
     http.execute(HttpClientRequest.acceptJson(request)).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       // Span attributes would record discovered and configured URLs.
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       Effect.flatMap((response) =>
@@ -325,7 +324,6 @@ const make = Effect.gen(function* () {
   const challengedMetadata = (resource: URL) =>
     http.execute(HttpClientRequest.get(resource.toString())).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       Effect.timeout(REQUEST_TIMEOUT),
       Effect.map((response) => {
@@ -740,7 +738,6 @@ const make = Effect.gen(function* () {
   const answers = (url: string) =>
     http.execute(HttpClientRequest.head(url)).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       Effect.timeout(REQUEST_TIMEOUT),
       Effect.as(true),

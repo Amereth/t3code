@@ -485,21 +485,20 @@ const make = Effect.gen(function* () {
     server: ResolvedMcpServer,
     holds: boolean,
   ) {
-    if (Option.isNone(icons) || server.transport.type !== "http") return undefined;
+    if (
+      Option.isNone(icons) ||
+      Option.isNone(oauth) ||
+      server.transport.type !== "http" ||
+      !holds
+    ) {
+      return undefined;
+    }
     // A refresh it starts must finish and save, or a rotated token could be lost.
-    const token =
-      holds && Option.isSome(oauth)
-        ? yield* oauth.value.accessToken(server).pipe(Effect.uninterruptible)
-        : undefined;
-    return yield* icons.value.iconFor(
-      server.transport.url,
-      token === undefined
-        ? undefined
-        : {
-            ...mcpServerVariableRecord(server.transport.headers),
-            authorization: `Bearer ${token}`,
-          },
-    );
+    const token = yield* oauth.value.accessToken(server).pipe(Effect.uninterruptible);
+    return yield* icons.value.iconFor(server.transport.url, {
+      ...mcpServerVariableRecord(server.transport.headers),
+      authorization: `Bearer ${token}`,
+    });
   });
 
   const serverIcons = Effect.gen(function* () {

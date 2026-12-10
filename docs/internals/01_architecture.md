@@ -44,7 +44,8 @@ on recovery rather than replayed.
 
 The event log retains only a bounded replay window, so projections cannot be rebuilt from scratch
 from the log. Retained events must remain decodable across upgrades: schema changes affect stored
-history at startup, not just live RPC traffic.
+history at startup, not just live RPC traffic. A removed feature's event schemas therefore stay in
+contracts after nothing emits them, as the guest-share events do.
 
 ## Turn completion and checkpoints
 

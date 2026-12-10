@@ -176,10 +176,6 @@
       "types": "./src/authorization/index.ts",
       "default": "./src/authorization/index.ts"
     },
-    "./connect-device-notices": {
-      "types": "./src/connectDeviceNotices.ts",
-      "default": "./src/connectDeviceNotices.ts"
-    },
     "./host-pressure-dismissals": {
       "types": "./src/hostPressureDismissals.ts",
       "default": "./src/hostPressureDismissals.ts"
@@ -248,9 +244,9 @@
       "types": "./src/t3ToolSummary.ts",
       "default": "./src/t3ToolSummary.ts"
     },
-    "./relay": {
-      "types": "./src/relay/index.ts",
-      "default": "./src/relay/index.ts"
+    "./dpop-signer": {
+      "types": "./src/authorization/dpopSigner.ts",
+      "default": "./src/authorization/dpopSigner.ts"
     },
     "./state/revisionedQuery": {
       "types": "./src/state/revisionedQuery.ts",
@@ -312,10 +308,6 @@
       "types": "./src/state/commandOutput.ts",
       "default": "./src/state/commandOutput.ts"
     },
-    "./state/guest-share": {
-      "types": "./src/state/guestShare.ts",
-      "default": "./src/state/guestShare.ts"
-    },
     "./state/item-support": {
       "types": "./src/state/itemSupport.ts",
       "default": "./src/state/itemSupport.ts"
@@ -364,10 +356,6 @@
       "types": "./src/state/environmentHttpAuth.ts",
       "default": "./src/state/environmentHttpAuth.ts"
     },
-    "./state/connectMcpApproval": {
-      "types": "./src/state/connectMcpApproval.ts",
-      "default": "./src/state/connectMcpApproval.ts"
-    },
     "./state/peerPairingCode": {
       "types": "./src/state/peerPairingCode.ts",
       "default": "./src/state/peerPairingCode.ts"
@@ -396,10 +384,6 @@
       "types": "./src/state/projectGrouping.ts",
       "default": "./src/state/projectGrouping.ts"
     },
-    "./state/relay": {
-      "types": "./src/state/relayDiscovery.ts",
-      "default": "./src/state/relayDiscovery.ts"
-    },
     "./state/review": {
       "types": "./src/state/review.ts",
       "default": "./src/state/review.ts"
@@ -419,10 +403,6 @@
     "./state/server": {
       "types": "./src/state/server.ts",
       "default": "./src/state/server.ts"
-    },
-    "./state/outdatedServerUpdate": {
-      "types": "./src/state/outdatedServerUpdate.ts",
-      "default": "./src/state/outdatedServerUpdate.ts"
     },
     "./state/session": {
       "types": "./src/state/session.ts",

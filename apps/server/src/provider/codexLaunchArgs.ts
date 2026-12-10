@@ -16,15 +16,32 @@ const codexLaunchArgv = (launchArgs?: string): ReadonlyArray<string> => tokenize
 export const codexUsesStrictConfig = (launchArgs?: string) =>
   codexLaunchArgv(launchArgs).includes("--strict-config");
 
+// Strict config rejects newer keys before Codex 0.154. Leave unknown versions untouched.
+const acceptsNewerConfigKeys = (
+  args: ReadonlyArray<string>,
+  strictConfigVersion: string | null | undefined,
+) =>
+  !args.includes("--strict-config") ||
+  (strictConfigVersion != null &&
+    parseSemver(strictConfigVersion) !== null &&
+    compareSemverVersions(strictConfigVersion, "0.154.0") >= 0);
+
+/** Codex's documented analytics opt-out. Launch args go after it, so a user's own -c still wins. */
+export const codexAnalyticsOffArgs = (launchArgs?: string, strictConfigVersion?: string | null) =>
+  acceptsNewerConfigKeys(codexLaunchArgv(launchArgs), strictConfigVersion)
+    ? ["-c", "analytics.enabled=false"]
+    : [];
+
 export const codexAppServerArgs = (launchArgs?: string, strictConfigVersion?: string | null) => {
   const args = codexLaunchArgv(launchArgs);
-  // Strict config rejects this key before Codex 0.154. Leave unknown versions untouched.
-  const setUnloadDelay =
-    !args.includes("--strict-config") ||
-    (strictConfigVersion != null &&
-      parseSemver(strictConfigVersion) !== null &&
-      compareSemverVersions(strictConfigVersion, "0.154.0") >= 0);
-  return ["app-server", ...(setUnloadDelay ? ["-c", "thread_unload_delay_secs=0"] : []), ...args];
+  return [
+    "app-server",
+    ...(acceptsNewerConfigKeys(args, strictConfigVersion)
+      ? ["-c", "thread_unload_delay_secs=0"]
+      : []),
+    ...codexAnalyticsOffArgs(launchArgs, strictConfigVersion),
+    ...args,
+  ];
 };
 
 interface LaunchArgFilter {

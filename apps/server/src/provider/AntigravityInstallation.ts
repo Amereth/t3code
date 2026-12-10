@@ -41,7 +41,6 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import { lock } from "proper-lockfile";
 
 import * as ServerConfig from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import {
   ANTIGRAVITY_CLI_MANIFEST_BASE,
   antigravityCliTarget,
@@ -64,7 +63,6 @@ const DOWNLOAD_TIMEOUT = "45 minutes";
 const VALIDATION_TIMEOUT = "90 seconds";
 const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
 const MAX_EXECUTABLE_BYTES = 512 * 1024 * 1024;
-const UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
 const FREE_SPACE_MARGIN = 256 * 1024 * 1024;
 const RECORD_MAX_BYTES = 8 * 1024;
 const PROBE_MAX_OUTPUT_BYTES = 16 * 1024;
@@ -132,12 +130,7 @@ interface AntigravityInstallationService {
   ) => Effect.Effect<ProviderInstallState, AntigravityInstallationError>;
   readonly state: Effect.Effect<ProviderInstallState>;
   readonly changes: Stream.Stream<ProviderInstallState>;
-  readonly latestVersion: Effect.Effect<string | null>;
-  readonly latestVersionChanges: Stream.Stream<string | null>;
-  readonly checkForUpdate: Effect.Effect<void>;
-  /** Re-fetches Google's raw CLI channel version, even if withdrawn, for update-runner checks. */
-  readonly fetchChannelVersion: Effect.Effect<string | null>;
-  readonly invalidateUpdateCheck: Effect.Effect<void>;
+  readonly invalidateProbeCache: Effect.Effect<void>;
   readonly remove: (
     protectedBinaryPaths?: ReadonlyArray<string>,
   ) => Effect.Effect<void, AntigravityInstallationError>;
@@ -151,14 +144,7 @@ export class AntigravityInstallation extends Context.Service<
     AntigravityInstallation,
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
-      const settings = yield* ServerSettings.ServerSettingsService;
-      return yield* makeAntigravityInstallation({
-        baseDir: config.baseDir,
-        updateChecksEnabled: settings.getSettings.pipe(
-          Effect.map((value) => value.enableProviderUpdateChecks),
-          Effect.orElseSucceed(() => false),
-        ),
-      });
+      return yield* makeAntigravityInstallation({ baseDir: config.baseDir });
     }),
   );
 }
@@ -166,7 +152,6 @@ export class AntigravityInstallation extends Context.Service<
 export interface AntigravityInstallationOptions {
   readonly baseDir: string;
   readonly releaseAsset?: AntigravityCliReleaseAsset | null;
-  readonly updateChecksEnabled?: Effect.Effect<boolean>;
   readonly validate?: (
     executable: AntigravityExecutable,
     expectedVersion: string,
@@ -251,7 +236,6 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   );
   const versionsDirectory = path.join(managedDirectory, "versions");
   const activePath = path.join(managedDirectory, "active.json");
-  const manifestVersion = yield* SubscriptionRef.make<string | null>(releaseAsset?.version ?? null);
   // Keep the probe cache outside managedDirectory so PATH-only installs leave canRemove false.
   const localProbeCache = makeLocalBinaryProbeCache<ProbedExternalAntigravity>({
     probePath: path.join(options.baseDir, "tools", "antigravity-local-probe.json"),
@@ -1477,40 +1461,16 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     ),
   );
 
-  let lastUpdateCheck: number | undefined;
   const currentEligibleReleaseVersion = Effect.gen(function* () {
     const asset = releaseAsset;
     return asset !== null && !(yield* isWithdrawn(asset.version)) ? asset.version : null;
   });
 
-  const refreshRelease = Effect.fn("AntigravityInstallation.refreshRelease")(function* (
-    explicit = false,
-  ) {
+  // Runs only when the user starts an install; nothing polls Google's release manifest.
+  const refreshRelease = Effect.fn("AntigravityInstallation.refreshRelease")(function* () {
     return yield* refreshLock.withPermit(
       Effect.gen(function* () {
-        if (!supported) {
-          yield* SubscriptionRef.set(manifestVersion, null);
-          return { eligibleVersion: null, channelVersion: null };
-        }
-        if (options.releaseAsset !== undefined) {
-          const eligibleVersion = yield* currentEligibleReleaseVersion;
-          yield* SubscriptionRef.set(manifestVersion, eligibleVersion);
-          return { eligibleVersion, channelVersion: releaseAsset?.version ?? null };
-        }
-        if (!explicit && !(yield* options.updateChecksEnabled ?? Effect.succeed(true))) {
-          const current = yield* SubscriptionRef.get(manifestVersion);
-          return { eligibleVersion: current, channelVersion: current };
-        }
-        const now = yield* Clock.currentTimeMillis;
-        if (
-          !explicit &&
-          lastUpdateCheck !== undefined &&
-          now - lastUpdateCheck < UPDATE_CHECK_INTERVAL
-        ) {
-          const current = yield* SubscriptionRef.get(manifestVersion);
-          return { eligibleVersion: current, channelVersion: current };
-        }
-        lastUpdateCheck = now;
+        if (!supported || options.releaseAsset !== undefined) return;
         const musl =
           platform === "linux" &&
           (yield* fs.exists(
@@ -1524,14 +1484,9 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           Effect.timeout("10 seconds"),
           Effect.orElseSucceed(() => null),
         );
-        if (latest === null) {
-          const eligibleVersion = yield* currentEligibleReleaseVersion;
-          yield* SubscriptionRef.set(manifestVersion, eligibleVersion);
-          return { eligibleVersion, channelVersion: null };
-        }
+        if (latest === null) return;
         if (yield* isWithdrawn(latest.version)) {
           releaseAsset = null;
-          yield* SubscriptionRef.set(manifestVersion, null);
           yield* SubscriptionRef.updateEffect(state, (value) =>
             isRunning(value)
               ? Effect.succeed(value)
@@ -1545,10 +1500,9 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                   };
                 }),
           );
-          return { eligibleVersion: null, channelVersion: latest.version };
+          return;
         }
         releaseAsset = latest;
-        yield* SubscriptionRef.set(manifestVersion, latest.version);
         yield* SubscriptionRef.updateEffect(state, (value) =>
           isRunning(value)
             ? Effect.succeed(value)
@@ -1564,7 +1518,6 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
                 };
               }),
         );
-        return { eligibleVersion: latest.version, channelVersion: latest.version };
       }),
     );
   });
@@ -1572,7 +1525,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   const start = Effect.gen(function* () {
     const current = yield* SubscriptionRef.get(state);
     if (isRunning(current)) return current;
-    yield* refreshRelease(true);
+    yield* refreshRelease();
     return yield* gate.withPermit(
       Effect.gen(function* () {
         const current = yield* SubscriptionRef.get(state);
@@ -1855,11 +1808,6 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   // A startup install prunes when it activates; pruning now could delete the release it is verifying.
   if (!isRunning(yield* SubscriptionRef.get(state))) yield* pruneInactiveReleases;
 
-  const fetchChannelVersion = refreshRelease(true).pipe(
-    Effect.map((result) => result.channelVersion),
-    Effect.orElseSucceed(() => null),
-  );
-
   return AntigravityInstallation.of({
     managedDirectory,
     supported,
@@ -1871,14 +1819,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     cancel,
     state: SubscriptionRef.get(state),
     changes: SubscriptionRef.changes(state),
-    latestVersion: SubscriptionRef.get(manifestVersion),
-    latestVersionChanges: SubscriptionRef.changes(manifestVersion),
-    checkForUpdate: refreshRelease().pipe(Effect.asVoid, Effect.ignore),
-    fetchChannelVersion,
-    invalidateUpdateCheck: Effect.sync(() => {
-      lastUpdateCheck = undefined;
-      localProbeCache.clear();
-    }),
+    invalidateProbeCache: Effect.sync(() => localProbeCache.clear()),
     remove,
   });
 });

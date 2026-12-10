@@ -12,12 +12,10 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Sink from "effect/Sink";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as HttpClient from "effect/http/HttpClient";
 import { vi } from "vite-plus/test";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as sdk from "./sdk.ts";
@@ -27,22 +25,15 @@ vi.mock("./sdk.ts", { spy: true });
 
 const layerTest = TestProviderHost.layer({
   runBackgroundWork: false,
-  settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },
+  settings: DEFAULT_SERVER_SETTINGS,
 }).pipe(
   Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(IdAllocator.layer),
   Layer.provideMerge(McpProviderSessions.layer),
-  Layer.provideMerge(ProviderLatestVersions.layer),
   Layer.provideMerge(
     Layer.succeed(
       ProviderEventLoggers.ProviderEventLoggers,
       ProviderEventLoggers.NoOpProviderEventLoggers,
-    ),
-  ),
-  Layer.provideMerge(
-    Layer.succeed(
-      HttpClient.HttpClient,
-      HttpClient.make(() => Effect.die("Unexpected HTTP request")),
     ),
   ),
 );

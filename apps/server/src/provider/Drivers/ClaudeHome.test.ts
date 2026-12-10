@@ -69,12 +69,15 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         const instance = [
           { name: "CLAUDE_CODE_ENTRYPOINT", value: "instance", sensitive: false },
           { name: "CLAUDE_EFFORT", value: "low", sensitive: false },
+          { name: "DISABLE_TELEMETRY", value: "", sensitive: false },
         ];
 
         expect(
           yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, undefined, host),
         ).toEqual({
           CLAUDE_CODE_ENTRYPOINT: "t3-code",
+          DISABLE_TELEMETRY: "1",
+          DISABLE_ERROR_REPORTING: "1",
           KEEP: "1",
         });
         expect(
@@ -82,6 +85,8 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         ).toEqual({
           CLAUDE_CODE_ENTRYPOINT: "instance",
           CLAUDE_EFFORT: "low",
+          DISABLE_TELEMETRY: "",
+          DISABLE_ERROR_REPORTING: "1",
           KEEP: "1",
         });
 

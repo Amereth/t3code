@@ -18,7 +18,6 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   FX_DEFAULT_MODEL_SLUG,
-  FX_DRIVER_KIND,
   FX_EFFORT_OPTION_DESCRIPTOR,
   FX_FULL_ACCESS_MODE_ID,
   FX_SUPPORTED_RUNTIME_MODES,
@@ -121,7 +120,6 @@ const snapshot = (
   fullAccess = false,
 ): ServerProviderDraft => ({
   ...buildServerProvider({
-    driver: FX_DRIVER_KIND,
     presentation: fxPresentation(fullAccess),
     enabled: settings.enabled,
     checkedAt,

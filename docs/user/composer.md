@@ -53,7 +53,7 @@ Slash commands (such as `/compact` or `/context`) wait for the current turn to f
 
 ## Queue messages offline on mobile
 
-Mobile keeps local copies of draft attachments so you can preview them and queue messages offline. Uploads resume on reconnect, and drafts/queued messages survive app restarts and T3 Connect sign-out (restored when signing back into the same account).
+Mobile keeps local copies of draft attachments so you can preview them and queue messages offline. Uploads resume on reconnect, and drafts and queued messages survive app restarts.
 
 ## Custom models and defaults
 
@@ -89,7 +89,7 @@ Enable **Settings → Labs → Suggest next prompt** (web and desktop) to show a
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss.
 - Each suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
-- Codex requires CLI version 0.165+ (update in **Settings → Providers**). Open Claude threads pick up the setting after restarting.
+- Codex requires CLI version 0.165+ ([update the CLI](./updating.md#update-providers) on the host). Open Claude threads pick up the setting after restarting.
 
 ## Edit an earlier prompt
 

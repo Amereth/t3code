@@ -1780,7 +1780,6 @@ it.effect("asks on its own for a repository a search could not vouch for", () =>
         projectId: "p2" as ProjectId,
         projectTitle: "docs",
         message: "acme/docs could not be read.",
-        reason: "rate-limited",
       },
     ]);
     assert.deepStrictEqual(

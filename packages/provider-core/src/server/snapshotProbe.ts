@@ -1,6 +1,5 @@
 import type {
   CustomModelSetting,
-  ProviderDriverKind,
   ModelCapabilities,
   RuntimeMode,
   ServerProvider,
@@ -20,7 +19,6 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { createProviderVersionAdvisory } from "./maintenanceResolver.ts";
 import { collectUint8StreamText } from "./collectStreamText.ts";
 
 const WINDOWS_COMMAND_NOT_FOUND_PATTERNS = [
@@ -288,7 +286,6 @@ export function buildBooleanOptionDescriptor(input: {
 }
 
 export function buildServerProvider(input: {
-  driver?: ProviderDriverKind;
   presentation: ServerProviderPresentation;
   enabled: boolean;
   checkedAt: string;
@@ -298,13 +295,6 @@ export function buildServerProvider(input: {
   skills?: ReadonlyArray<ServerProviderSkill>;
   probe: ProviderProbeResult;
 }): ServerProviderDraft {
-  const versionAdvisory = input.driver
-    ? createProviderVersionAdvisory({
-        driver: input.driver,
-        currentVersion: input.probe.version,
-        checkedAt: input.checkedAt,
-      })
-    : undefined;
   return {
     displayName: input.presentation.displayName,
     ...(typeof input.presentation.supportsConversationRollback === "boolean"
@@ -336,7 +326,6 @@ export function buildServerProvider(input: {
     slashCommands: [...(input.slashCommands ?? [])],
     skills: [...(input.skills ?? [])],
     ...(input.probe.usageLimits ? { usageLimits: input.probe.usageLimits } : {}),
-    ...(versionAdvisory ? { versionAdvisory } : {}),
   };
 }
 

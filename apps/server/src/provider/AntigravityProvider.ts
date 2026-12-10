@@ -1,7 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
-  ProviderDriverKind,
   type AntigravitySettings,
   type ProviderSetupError,
   type RuntimeMode,
@@ -34,10 +33,6 @@ import {
   DeferringFailedCheck,
   makeManagedServerProvider,
 } from "@t3tools/provider-core/server/managedProvider";
-import {
-  makeManualOnlyProviderMaintenanceCapabilities,
-  type ProviderMaintenanceCapabilities,
-} from "@t3tools/provider-core/server/maintenanceResolver";
 import {
   buildServerProvider,
   isCommandMissingCause,
@@ -239,9 +234,6 @@ interface AntigravityProviderOptions {
   /** Whether the user lets `probeUsage` read the sign-in. Absent means not allowed. */
   readonly usageAccess?: Effect.Effect<boolean>;
   readonly clearUsage?: Effect.Effect<void>;
-  readonly resolveMaintenance?: Effect.Effect<ProviderMaintenanceCapabilities>;
-  /** Republishes the snapshot when something `stampIdentity` reads besides the draft changes. */
-  readonly snapshotInputChanges?: Stream.Stream<unknown>;
   readonly canInstall?: boolean;
   readonly auth?: { readonly type: string; readonly label: string };
   /** Modes the last session advertised, saved because initialize alone does not report them. */
@@ -501,31 +493,15 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     return yield* options.stampIdentity(next.draft);
   });
 
-  const resolveMaintenance =
-    options.resolveMaintenance ??
-    Effect.succeed(
-      makeManualOnlyProviderMaintenanceCapabilities({
-        provider: ProviderDriverKind.make("antigravity"),
-        packageName: null,
-      }),
-    );
   const managed = yield* makeManagedServerProvider({
-    resolveMaintenance: () => resolveMaintenance,
     getSettings: Effect.succeed(settings),
     streamSettings: Stream.empty,
     haveSettingsChanged: () => false,
     initialSnapshot: () => getSnapshot,
     checkProvider: checkProvider(),
     enrichSnapshot: ({ publishSnapshot }) =>
-      Stream.merge(
-        SubscriptionRef.changes(metadata),
-        Stream.mapEffect(options.snapshotInputChanges ?? Stream.empty, () =>
-          SubscriptionRef.get(metadata),
-        ),
-      ).pipe(
-        Stream.runForEach((state) =>
-          options.stampIdentity(state.draft).pipe(Effect.flatMap(publishSnapshot)),
-        ),
+      Stream.runForEach(SubscriptionRef.changes(metadata), (state) =>
+        options.stampIdentity(state.draft).pipe(Effect.flatMap(publishSnapshot)),
       ),
   });
   yield* Deferred.succeed(republish, managed.refresh);

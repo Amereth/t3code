@@ -890,10 +890,7 @@ function MaintenanceSections(props: {
   readonly projectSelected: boolean;
   readonly targets: ReadonlyArray<SettingsTarget>;
   readonly toggle: (
-    key:
-      | "enableProviderUpdateChecks"
-      | "continueThreadsAfterServerUpdate"
-      | "keepAwakeWhileAgentsWork",
+    key: "continueThreadsAfterServerUpdate" | "keepAwakeWhileAgentsWork",
     title: string,
     description: string,
   ) => ReactNode;
@@ -917,15 +914,6 @@ function MaintenanceSections(props: {
         </GroupedSection>
       )}
       <GroupedSection title={m(msg("Updates"))}>
-        {props.toggle(
-          "enableProviderUpdateChecks",
-          m(msg("Check provider updates")),
-          m(
-            msg(
-              "Check installed provider CLIs for newer versions and fetch model catalog updates. When off, new models may not appear.",
-            ),
-          ),
-        )}
         {props.toggle(
           "continueThreadsAfterServerUpdate",
           m(msg("Continue after restart")),

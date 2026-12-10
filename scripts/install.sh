@@ -213,7 +213,7 @@ case "$version" in
     printf '%s\n' \
       "t3 ${version} is a preview build." \
       "  Preview builds are cut by maintainers from unreleased branches to exercise the release" \
-      "  pipeline. They can be broken, receive no fixes, and are never offered as updates." \
+      "  pipeline. They can be broken and receive no fixes." \
       "  Set T3CODE_CHANNEL=stable (the default) for a supported build." >&2
     if [ "$channel" != "preview" ] && [ -z "${T3CODE_VERSION:-}" ]; then
       fail "refusing a preview build that was not explicitly requested"
@@ -270,7 +270,7 @@ fi
 step "Setting up the t3 command..."
 mkdir -p "$bin_dir"
 # Exec by absolute path: through a symlink, argv0 is the link, and the Cursor SDK looks for its
-# helpers beside it. t3 update and t3 install write the same script.
+# helpers beside it. t3 install writes the same script.
 nl='
 '
 launcher_head="#!/bin/sh${nl}exec '"

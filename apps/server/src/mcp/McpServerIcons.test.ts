@@ -5,27 +5,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import * as McpServerIcons from "./McpServerIcons.ts";
-import { faviconCandidates, redirectAllowed } from "./McpServerIcons.ts";
-
-it("looks for a favicon at the server's own address, then its registrable domain", () => {
-  assert.deepStrictEqual(faviconCandidates(new URL("https://mcp.axiom.co/mcp")), [
-    "https://mcp.axiom.co/favicon.ico",
-    "https://axiom.co/favicon.ico",
-  ]);
-  // Never a public suffix such as co.uk.
-  assert.deepStrictEqual(faviconCandidates(new URL("https://mcp.example.co.uk/mcp")), [
-    "https://mcp.example.co.uk/favicon.ico",
-    "https://example.co.uk/favicon.ico",
-  ]);
-  assert.deepStrictEqual(faviconCandidates(new URL("https://example.com:8443/mcp")), [
-    "https://example.com:8443/favicon.ico",
-    "https://example.com/favicon.ico",
-  ]);
-  // A local server's own port, not whatever listens on port 80.
-  assert.deepStrictEqual(faviconCandidates(new URL("http://localhost:3000/mcp")), [
-    "http://localhost:3000/favicon.ico",
-  ]);
-});
+import { redirectAllowed } from "./McpServerIcons.ts";
 
 it("follows a redirect only within the same origin", () => {
   const local = new URL("http://127.0.0.1:3000/favicon.ico");
@@ -45,8 +25,14 @@ const PIXEL =
 const iconServer = Effect.acquireRelease(
   Effect.promise(
     () =>
-      new Promise<{ readonly url: string; readonly close: () => void }>((resolve) => {
+      new Promise<{
+        readonly url: string;
+        readonly requested: ReadonlyArray<string | undefined>;
+        readonly close: () => void;
+      }>((resolve) => {
+        const requested: Array<string | undefined> = [];
         const server = NodeHttp.createServer((request, response) => {
+          requested.push(request.url);
           let body = "";
           request.on("data", (chunk) => (body += chunk));
           request.on("end", () => {
@@ -83,21 +69,24 @@ const iconServer = Effect.acquireRelease(
         });
         server.listen(0, "127.0.0.1", () => {
           const { port } = server.address() as { port: number };
-          resolve({ url: `http://127.0.0.1:${port}/mcp`, close: () => server.close() });
+          resolve({
+            url: `http://127.0.0.1:${port}/mcp`,
+            requested,
+            close: () => server.close(),
+          });
         });
       }),
   ),
   (server) => Effect.sync(server.close),
 );
 
-it.effect("asks a signed-in server for its advertised icon, and falls back to its favicon", () =>
+it.effect("asks a signed-in server for its advertised icon, never its favicon", () =>
   Effect.gen(function* () {
-    const { url } = yield* iconServer;
+    const { url, requested } = yield* iconServer;
     const icons = yield* McpServerIcons.McpServerIcons;
     assert.strictEqual(yield* icons.iconFor(url, { authorization: "Bearer t3-token" }), PIXEL);
-    assert.strictEqual(
-      yield* icons.iconFor(url),
-      `data:image/x-icon;base64,${Buffer.from("ico").toString("base64")}`,
-    );
+    const refused = new URL("/refused", url).href;
+    assert.isUndefined(yield* icons.iconFor(refused, { authorization: "Bearer expired" }));
+    assert.notInclude(requested, "/favicon.ico");
   }).pipe(Effect.scoped, Effect.provide(McpServerIcons.layer)),
 );

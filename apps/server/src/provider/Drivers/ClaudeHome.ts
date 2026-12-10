@@ -76,6 +76,10 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   hostEnvironment: NodeJS.ProcessEnv,
 ) {
   const baseEnvironment: NodeJS.ProcessEnv = {
+    // Opt out of Statsig telemetry and Sentry error reports unless the user set these.
+    // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is not set: it also blocks plugin downloads and gh.
+    DISABLE_TELEMETRY: "1",
+    DISABLE_ERROR_REPORTING: "1",
     ...hostEnvironment,
     CLAUDE_CODE_ENTRYPOINT: "t3-code",
   };

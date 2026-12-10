@@ -102,10 +102,9 @@ export const ToolActivityNativeAppReference = Schema.Union([
 export type ToolActivityNativeAppReference = typeof ToolActivityNativeAppReference.Type;
 
 export const ToolActivityIcon = Schema.Union([
+  // Drawn as a generic icon, since a favicon would load from the site. Kept so stored items decode.
   Schema.TaggedStruct("website", {
     pageUrl: TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(4096)),
-    faviconUrl: Schema.optional(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(4096))),
-    faviconUrlDark: Schema.optional(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(4096))),
   }),
   Schema.TaggedStruct("native-app", {
     app: ToolActivityNativeAppReference,

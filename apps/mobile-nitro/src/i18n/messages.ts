@@ -79,7 +79,7 @@ let activeResolver = makeResolver(DEFAULT_LOCALE);
 
 /**
  * Resolves a `msg()` message in the current UI language, at call time. For code outside React
- * (alerts, stores, notifications). Components use `useMessages()` so they re-render on a switch.
+ * (alerts, stores, widgets). Components use `useMessages()` so they re-render on a switch.
  */
 export const m: MessageResolver = ((message, values) =>
   activeResolver(message, values)) as MessageResolver;

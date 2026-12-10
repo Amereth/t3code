@@ -354,10 +354,7 @@ export const layer = Layer.effect(
     const execute = (request: HttpClientRequest.HttpClientRequest) =>
       http
         .execute(request)
-        .pipe(
-          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-          Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-        );
+        .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }));
     const fetchCatalog = Effect.fn("CloudSpeech.catalog")(function* () {
       const unavailable = () =>
         new CloudSpeechError({ provider: "openrouter", reason: "unavailable" });

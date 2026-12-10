@@ -104,7 +104,6 @@ const make = Effect.gen(function* () {
       )
       .pipe(
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-        Effect.provideService(HttpClient.TracerPropagationEnabled, false),
         Effect.mapError((cause) => new OpenRouterSignInError({ reason: "unavailable", cause })),
       );
     if (response.status === 400 || response.status === 403)

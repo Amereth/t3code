@@ -1,12 +1,10 @@
 import {
-  AuthStandardClientScopes,
   EnvironmentId,
   WS_METHODS,
   type ServerConfig,
   type ServerConfigStreamEvent,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
-import { RelayClientTracer } from "@t3tools/shared/relayTracing";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -21,18 +19,9 @@ import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
-import * as Tracer from "effect/Tracer";
 
-import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
-import * as ConnectionCredentialStore from "./credentialStore.ts";
-import * as TokenStore from "../authorization/tokenStore.ts";
-import * as ClientCapabilities from "../platform/capabilities.ts";
-import * as ManagedRelay from "../relay/managedRelay.ts";
-import * as RpcHttp from "../rpc/http.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { fetchEnvironmentSessionState } from "../state/session.ts";
 import type { ConnectionCatalogEntry, ConnectionRoute } from "./catalog.ts";
 import * as Connectivity from "./connectivity.ts";
 import * as ConnectionDriver from "./driver.ts";
@@ -42,7 +31,6 @@ import {
   ConnectionBlockedError,
   ConnectionTransientError,
   PrimaryConnectionTarget,
-  RelayConnectionTarget,
   SshConnectionTarget,
   type ConnectionAttemptError,
   type ConnectionTarget,
@@ -63,10 +51,23 @@ const TARGET = new PrimaryConnectionTarget({
   wsBaseUrl: "wss://environment.example.test",
 });
 
-const RELAY_TARGET = new RelayConnectionTarget({
+const PUBLIC_TARGET = new BearerConnectionTarget({
   environmentId: TARGET.environmentId,
   label: TARGET.label,
+  connectionId: "bearer:public",
 });
+const PUBLIC_ROUTE = {
+  target: PUBLIC_TARGET,
+  profile: Option.some(
+    new BearerConnectionProfile({
+      connectionId: PUBLIC_TARGET.connectionId,
+      environmentId: TARGET.environmentId,
+      label: TARGET.label,
+      httpBaseUrl: "http://environment.example.test:3773/",
+      wsBaseUrl: "ws://environment.example.test:3773/",
+    }),
+  ),
+} satisfies ConnectionRoute;
 
 const TARGET_ENTRY: ConnectionCatalogEntry = {
   target: TARGET,
@@ -74,9 +75,9 @@ const TARGET_ENTRY: ConnectionCatalogEntry = {
   enabled: true,
 };
 
-const RELAY_ENTRY: ConnectionCatalogEntry = {
-  target: RELAY_TARGET,
-  profile: Option.none(),
+const PUBLIC_ENTRY: ConnectionCatalogEntry = {
+  target: PUBLIC_ROUTE.target,
+  profile: PUBLIC_ROUTE.profile,
   enabled: true,
 };
 
@@ -108,13 +109,6 @@ const LAN_ROUTE = {
     }),
   ),
 } satisfies ConnectionRoute;
-const LAN_THEN_RELAY_ENTRY: ConnectionCatalogEntry = {
-  target: LAN_ROUTE.target,
-  profile: LAN_ROUTE.profile,
-  alternateRoutes: [{ target: RELAY_TARGET, profile: Option.none() }],
-  enabled: true,
-};
-
 const SSH_ENTRY: ConnectionCatalogEntry = {
   target: new SshConnectionTarget({
     environmentId: TARGET.environmentId,
@@ -122,6 +116,13 @@ const SSH_ENTRY: ConnectionCatalogEntry = {
     connectionId: "ssh-connection",
   }),
   profile: Option.none(),
+  enabled: true,
+};
+
+const LAN_THEN_SSH_ENTRY: ConnectionCatalogEntry = {
+  target: LAN_ROUTE.target,
+  profile: LAN_ROUTE.profile,
+  alternateRoutes: [{ target: SSH_ENTRY.target, profile: Option.none() }],
   enabled: true,
 };
 
@@ -387,7 +388,7 @@ describe("EnvironmentSupervisor", () => {
   it.effect("waits while offline and connects immediately when the network returns", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ networkStatus: "offline" });
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(PUBLIC_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -415,7 +416,7 @@ describe("EnvironmentSupervisor", () => {
         networkStatus: "offline",
         prepare: () => Effect.sleep("1 second").pipe(Effect.as(PREPARED_CONNECTION)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(PUBLIC_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -448,7 +449,7 @@ describe("EnvironmentSupervisor", () => {
             Effect.as(PREPARED_CONNECTION),
           ),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(PUBLIC_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -490,37 +491,6 @@ describe("EnvironmentSupervisor", () => {
     }),
   );
 
-  it.effect("checks back on a pending approval every few seconds instead of backing off", () =>
-    Effect.gen(function* () {
-      const pending = new ConnectionTransientError({
-        reason: "approval-pending",
-        detail: "Approve this device on Mac mini. It shows code K7QM-2XFD.",
-      });
-      const harness = yield* makeHarness({
-        prepare: (attempt) =>
-          Effect.fail(attempt <= 8 ? pending : transient("Relay connection timed out.")),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      for (let attempt = 1; attempt <= 8; attempt++) {
-        const waiting = yield* awaitState(
-          supervisor.state,
-          (state) => state.phase === "backoff" && state.attempt === attempt,
-        );
-        expect((waiting.retryAt ?? 0) - (yield* Clock.currentTimeMillis)).toBe(4_000);
-        yield* TestClock.adjust("4 seconds");
-      }
-      // The waits do not count toward backoff, so an outage right after starts at the bottom.
-      const failed = yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "backoff" && state.attempt === 9,
-      );
-      expect((failed.retryAt ?? 0) - (yield* Clock.currentTimeMillis)).toBeLessThanOrEqual(2_000);
-    }).pipe(Effect.provide(TestClock.layer())),
-  );
-
   it.effect("converts unexpected driver defects into retryable failures", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
@@ -531,7 +501,7 @@ describe("EnvironmentSupervisor", () => {
       });
       const logs: unknown[] = [];
       const annotations: unknown[] = [];
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(PUBLIC_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(Layer.merge(harness.dependencies, recordLogs(logs, annotations))));
 
@@ -548,7 +518,7 @@ describe("EnvironmentSupervisor", () => {
       });
       expect(logs).toEqual([["Connection attempt failed with an unexpected defect."]]);
       expect(annotations).toMatchObject([
-        { "environment.id": RELAY_TARGET.environmentId, errorName: "Error" },
+        { "environment.id": PUBLIC_TARGET.environmentId, errorName: "Error" },
       ]);
 
       yield* TestClock.adjust("3 seconds");
@@ -958,7 +928,7 @@ describe("EnvironmentSupervisor", () => {
     Effect.gen(function* () {
       // The socket check gives a remote socket 2.5 seconds, and its probe 15.
       const harness = yield* makeSilentSocketHarness();
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(PUBLIC_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
@@ -1016,7 +986,7 @@ describe("EnvironmentSupervisor", () => {
   it.effect("replaces a remote socket only after 2.5 seconds of silence", () =>
     Effect.gen(function* () {
       const harness = yield* makeSilentSocketHarness({ replacement: "fails" });
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(PUBLIC_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1031,8 +1001,8 @@ describe("EnvironmentSupervisor", () => {
         (state) => state.phase === "connected" && state.generation === 2,
       );
       expect(yield* Ref.get(harness.hostChecks)).toEqual([
-        "RelayConnectionTarget",
-        "RelayConnectionTarget",
+        "BearerConnectionTarget",
+        "BearerConnectionTarget",
       ]);
     }).pipe(Effect.provide(TestClock.layer())),
   );
@@ -1198,7 +1168,7 @@ describe("EnvironmentSupervisor", () => {
           probe: (attempt) => (attempt === 1 ? Effect.sleep("4 seconds") : Effect.void),
           checkHost: () => "silent",
         });
-        const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+        const supervisor = yield* EnvironmentSupervisor.make(PUBLIC_ENTRY, {
           initiallyDesired: true,
         }).pipe(Effect.provide(harness.dependencies));
 
@@ -1332,235 +1302,6 @@ describe("EnvironmentSupervisor", () => {
     }),
   );
 
-  it.effect("releases and reconnects a relay session when credentials change", () =>
-    Effect.gen(function* () {
-      const relaySpans: Array<Tracer.NativeSpan> = [];
-      const relayTracer = Tracer.make({
-        span(options) {
-          const span = new Tracer.NativeSpan(options);
-          relaySpans.push(span);
-          return span;
-        },
-      });
-      const harness = yield* makeHarness({
-        prepare: () => Effect.succeed(preparedFor(RELAY_TARGET)),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(
-        Effect.provide(harness.dependencies),
-        Effect.provideService(RelayClientTracer, Option.some(relayTracer)),
-      );
-
-      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      yield* harness.wake("credentials-changed");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connected" && state.generation === 2,
-      );
-
-      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
-      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
-      const attempts = relaySpans.filter((span) => span.name === "relay.connection.attempt");
-      expect(attempts).toHaveLength(2);
-      for (const span of attempts) {
-        expect(span.attributes.get("environment.id")).toBe(RELAY_TARGET.environmentId);
-        expect(span.attributes.get("environment.target.kind")).toBe(RELAY_TARGET._tag);
-        expect(span.attributes.has("environment.label")).toBe(false);
-      }
-    }),
-  );
-
-  it.effect("refreshes HTTP authorization without replacing the active relay session", () =>
-    Effect.gen(function* () {
-      const endpoint = {
-        httpBaseUrl: TARGET.httpBaseUrl,
-        wsBaseUrl: TARGET.wsBaseUrl,
-        providerKind: "cloudflare_tunnel" as const,
-      };
-      const token = yield* Ref.make(
-        Option.some(
-          new TokenStore.RemoteDpopAccessToken({
-            environmentId: TARGET.environmentId,
-            accountId: "test-account",
-            label: TARGET.label,
-            endpoint,
-            accessToken: "access-token-1",
-            expiresAtEpochMs: 3_600_000,
-            dpopThumbprint: "test-thumbprint",
-          }),
-        ),
-      );
-      const bootstrapFails = yield* Ref.make(false);
-      const bootstrapCalls = yield* Ref.make(0);
-      const httpPaths: Array<string> = [];
-      const sessionAuthorizations: Array<string | null> = [];
-      const fetchFn = ((input, init) => {
-        const request = new Request(input, init);
-        const pathname = new URL(request.url).pathname;
-        httpPaths.push(pathname);
-        switch (pathname) {
-          case "/.well-known/t3/environment":
-            return Promise.resolve(
-              Response.json({
-                environmentId: TARGET.environmentId,
-                label: TARGET.label,
-                platform: { os: "linux", arch: "x64" },
-                serverVersion: "0.0.0-test",
-                capabilities: { repositoryIdentity: true },
-              }),
-            );
-          case "/oauth/token":
-            return Promise.resolve(
-              Response.json({
-                access_token: "access-token-2",
-                issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
-                token_type: "DPoP",
-                expires_in: 3_600,
-                scope: AuthStandardClientScopes.join(" "),
-              }),
-            );
-          case "/api/auth/websocket-ticket/rpc":
-            return Promise.resolve(
-              Response.json({
-                ticket: "ws-ticket",
-                expiresAt: "2026-09-04T01:00:00.000Z",
-              }),
-            );
-          case "/api/auth/session": {
-            const authorization = request.headers.get("authorization");
-            sessionAuthorizations.push(authorization);
-            return Promise.resolve(
-              Response.json({
-                authenticated: authorization === "DPoP access-token-2",
-                auth: {
-                  policy: "loopback-browser",
-                  bootstrapMethods: ["one-time-token"],
-                  sessionMethods: ["dpop-access-token"],
-                  sessionCookieName: "t3_session_test",
-                },
-                scopes: AuthStandardClientScopes,
-              }),
-            );
-          }
-          default:
-            return Promise.reject(new Error(`Unexpected HTTP request to ${request.url}`));
-        }
-      }) satisfies typeof fetch;
-      const signer = ManagedRelay.ManagedRelayDpopSigner.of({
-        thumbprint: Effect.succeed("test-thumbprint"),
-        createProof: () => Effect.succeed("test-proof"),
-      });
-      const unused = () => Effect.die("Unexpected relay operation.");
-      const relay = ManagedRelay.ManagedRelayClient.of({
-        relayUrl: "https://relay.example.test",
-        listEnvironments: unused,
-        listDevices: unused,
-        createEnvironmentLinkChallenge: unused,
-        linkEnvironment: unused,
-        unlinkEnvironment: unused,
-        getT3ChatLink: unused,
-        createT3ChatLinkRequest: unused,
-        unlinkT3Chat: unused,
-        listHostRequests: unused,
-        approveHostRequest: unused,
-        rejectHostRequest: unused,
-        getEnvironmentStatus: unused,
-        connectEnvironment: Effect.fn("TestConnectionHttp.connectEnvironment")(function* () {
-          yield* Ref.update(bootstrapCalls, (count) => count + 1);
-          if (yield* Ref.get(bootstrapFails)) {
-            return yield* new ManagedRelay.ManagedRelayRequestTimeoutError({
-              activity: "Relay environment connection",
-              timeoutMs: 6_000,
-              traceId: null,
-            });
-          }
-          return {
-            environmentId: TARGET.environmentId,
-            endpoint,
-            credential: "relay-bootstrap",
-            expiresAt: "2026-09-04T01:00:00.000Z",
-          };
-        }),
-        registerDevice: unused,
-        unregisterDevice: unused,
-        registerLiveActivity: unused,
-        getAgentActivitySnapshot: unused,
-        resetTokenCache: Effect.void,
-      });
-      const layerHttp = RpcHttp.layerRemoteHttpClient(fetchFn);
-      const remoteAuthorization = yield* RemoteEnvironmentAuthorization.make.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            layerHttp,
-            Layer.succeed(ManagedRelay.ManagedRelayDpopSigner, signer),
-            Layer.succeed(ManagedRelay.ManagedRelayClient, relay),
-            Layer.succeed(ClientCapabilities.CloudSession, {
-              identity: Effect.succeedSome({ accountId: "test-account" }),
-              clerkToken: Effect.succeed("clerk-token"),
-            }),
-            Layer.succeed(ClientCapabilities.RelayDeviceIdentity, {
-              deviceId: Effect.succeedNone,
-            }),
-            Layer.succeed(TokenStore.RemoteDpopAccessTokenStore, {
-              get: () => Ref.get(token),
-              put: (value) => Ref.set(token, Option.some(value)),
-              remove: () => Ref.set(token, Option.none()),
-            }),
-            Layer.succeed(ClientCapabilities.ClientPresentation, {
-              metadata: { label: "Test client", deviceType: "desktop" },
-            }),
-            ConnectionCredentialStore.layerMemory(),
-          ),
-        ),
-      );
-      const harness = yield* makeHarness({
-        prepare: () =>
-          remoteAuthorization
-            .authorizeDpop({ expectedEnvironmentId: TARGET.environmentId })
-            .pipe(Effect.map((prepared) => ({ ...prepared, target: RELAY_TARGET }))),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
-      const session = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.session));
-      const prepared = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared));
-      const readSession = fetchEnvironmentSessionState({
-        prepared,
-        signer: Option.some(signer),
-        remoteAuthorization: Option.some(remoteAuthorization),
-      }).pipe(Effect.provide(layerHttp));
-
-      yield* TestClock.adjust("2 hours");
-      expect((yield* readSession).authenticated).toBe(true);
-      expect(sessionAuthorizations).toEqual(["DPoP access-token-2"]);
-      expect(yield* Ref.get(bootstrapCalls)).toBe(1);
-      expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.session))).toBe(session);
-      expect(yield* Ref.get(harness.releaseCount)).toBe(0);
-      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
-        phase: "connected",
-        generation: 1,
-      });
-
-      yield* TestClock.adjust("2 hours");
-      yield* Ref.set(bootstrapFails, true);
-      const failure = yield* readSession.pipe(Effect.flip);
-      expect(failure._tag).toBe("RemoteEnvironmentAuthFetchError");
-      expect(yield* Ref.get(bootstrapCalls)).toBe(2);
-      expect(sessionAuthorizations).toEqual(["DPoP access-token-2"]);
-      expect(httpPaths.filter((path) => path === "/api/auth/websocket-ticket/rpc")).toHaveLength(1);
-      expect(httpPaths.filter((path) => path === "/oauth/token")).toHaveLength(1);
-      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
-      expect(yield* Ref.get(harness.releaseCount)).toBe(0);
-      expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.session))).toBe(session);
-      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
-        phase: "connected",
-        generation: 1,
-      });
-    }).pipe(Effect.provide(TestClock.layer())),
-  );
-
   it.effect("does not lose an explicit disconnect among concurrent wakeup signals", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
@@ -1587,7 +1328,7 @@ describe("EnvironmentSupervisor", () => {
 });
 
 describe("EnvironmentSupervisor routes", () => {
-  it.effect("connects over relay before a slow LAN reachability check times out", () =>
+  it.effect("connects over a fallback route before a slow LAN reachability check times out", () =>
     Effect.gen(function* () {
       const checkingLan = yield* Deferred.make<void>();
       const harness = yield* makeHarness({
@@ -1600,7 +1341,7 @@ describe("EnvironmentSupervisor routes", () => {
             : Effect.succeed("unchecked"),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1608,7 +1349,7 @@ describe("EnvironmentSupervisor routes", () => {
       yield* TestClock.adjust("500 millis");
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
-        "RelayConnectionTarget",
+        "SshConnectionTarget",
       );
       expect(yield* Ref.get(harness.prepareCount)).toBe(1);
     }).pipe(Effect.provide(TestClock.layer())),
@@ -1627,7 +1368,7 @@ describe("EnvironmentSupervisor routes", () => {
             : Effect.succeed("unchecked"),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1648,9 +1389,9 @@ describe("EnvironmentSupervisor routes", () => {
         label: TARGET.label,
         connectionId: "bearer:tailnet",
       });
-      // No relay: a Tailscale-only client away from the LAN.
+      // No fallback: a Tailscale-only client away from the LAN.
       const entry: ConnectionCatalogEntry = {
-        ...LAN_THEN_RELAY_ENTRY,
+        ...LAN_THEN_SSH_ENTRY,
         alternateRoutes: [
           {
             target: tailnetTarget,
@@ -1703,20 +1444,20 @@ describe("EnvironmentSupervisor routes", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("skips a silent LAN route and connects over T3 Connect", () =>
+  it.effect("skips a silent LAN route and connects over its fallback route", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
         checkRoute: (route) =>
           Effect.succeed(route.target._tag === "BearerConnectionTarget" ? "silent" : "unchecked"),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       const prepared = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared));
-      expect(prepared.target._tag).toBe("RelayConnectionTarget");
+      expect(prepared.target._tag).toBe("SshConnectionTarget");
       expect(yield* Ref.get(harness.prepareCount)).toBe(1);
     }),
   );
@@ -1730,13 +1471,13 @@ describe("EnvironmentSupervisor routes", () => {
             ? Effect.fail(blocked("The environment credential is invalid."))
             : Effect.succeed(preparedFor(target)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       const prepared = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared));
-      expect(prepared.target._tag).toBe("RelayConnectionTarget");
+      expect(prepared.target._tag).toBe("SshConnectionTarget");
     }),
   );
 
@@ -1767,7 +1508,7 @@ describe("EnvironmentSupervisor routes", () => {
           ),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1786,7 +1527,7 @@ describe("EnvironmentSupervisor routes", () => {
         refusedRouteIds: [LAN_TARGET.connectionId],
       });
       expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
-        "RelayConnectionTarget",
+        "SshConnectionTarget",
       );
 
       yield* Ref.set(lanRefuses, false);
@@ -1810,7 +1551,7 @@ describe("EnvironmentSupervisor routes", () => {
         checkRoute: () => Effect.succeed("silent"),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1825,11 +1566,11 @@ describe("EnvironmentSupervisor routes", () => {
       const harness = yield* makeHarness({
         checkRoute: () => Effect.succeed("answered"),
         prepare: (_attempt, target) =>
-          target._tag === "RelayConnectionTarget"
-            ? Effect.fail(blocked("Sign in to T3 Connect."))
+          target._tag === "SshConnectionTarget"
+            ? Effect.fail(blocked("SSH sign-in failed."))
             : Effect.fail(transient("LAN socket refused.")),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1850,7 +1591,7 @@ describe("EnvironmentSupervisor routes", () => {
             : Effect.succeed("unchecked"),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1859,7 +1600,7 @@ describe("EnvironmentSupervisor routes", () => {
         (state) => state.phase === "connected" && state.generation === 1,
       );
       expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
-        "RelayConnectionTarget",
+        "SshConnectionTarget",
       );
 
       yield* Ref.set(lanReachable, true);
@@ -1891,7 +1632,7 @@ describe("EnvironmentSupervisor routes", () => {
             : Effect.succeed("unchecked"),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1935,7 +1676,7 @@ describe("EnvironmentSupervisor routes", () => {
             Effect.flatMap((reachable) => (reachable ? Effect.void : Effect.never)),
           ),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_SSH_ENTRY, {
         initiallyDesired: true,
       }).pipe(Effect.provide(harness.dependencies));
 
@@ -1956,7 +1697,7 @@ describe("EnvironmentSupervisor routes", () => {
         (state) => state.phase === "connected" && state.generation === 2,
       );
       expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
-        "RelayConnectionTarget",
+        "SshConnectionTarget",
       );
     }),
   );
@@ -1971,181 +1712,172 @@ describe("EnvironmentSupervisor routes", () => {
     "retry",
     "retry-disconnect",
   ] as const;
-  it.effect.each(directEndpointReports)(
-    "learns the %s direct endpoint over T3 Connect",
-    (discovery) =>
-      Effect.gen(function* () {
-        const relayEntry: ConnectionCatalogEntry =
-          discovery.startsWith("withdrawn") || discovery === "omitted"
-            ? {
-                target: LAN_ROUTE.target,
-                profile: Option.some(
-                  new BearerConnectionProfile({
-                    ...Option.getOrThrow(LAN_ROUTE.profile),
-                    ...(discovery === "withdrawn-upgrade"
-                      ? {
-                          httpBaseUrl: "https://old.example.test/",
-                          wsBaseUrl: "wss://old.example.test/",
-                        }
-                      : {}),
-                    learned: true,
-                    authorization: "t3-connect",
-                  }),
-                ),
-                alternateRoutes: [{ target: RELAY_TARGET, profile: Option.none() }],
-                enabled: true,
-              }
-            : {
-                target: RELAY_TARGET,
-                profile: Option.none(),
-                enabled: true,
-              };
-        const initialProcessed = yield* Deferred.make<void>();
-        const discoveryProcessed = yield* Deferred.make<void>();
-        const discoveryStarted = yield* Deferred.make<void>();
-        const finishDiscovery = yield* Deferred.make<void>();
-        const retrying = discovery === "retry" || discovery === "retry-disconnect";
-        const saveAttempts = yield* Ref.make(0);
-        const retryWaiting = yield* Deferred.make<void>();
-        const releaseSaveLock = yield* Deferred.make<void>();
-        const lateAddress = "https://fixture.tail1234.ts.net/";
-        const learned = yield* Ref.make<ReadonlyArray<string>>([]);
-        const harness = yield* makeHarness({
-          configEvents:
-            discovery !== "initial"
-              ? Stream.concat(
-                  Stream.make({
-                    version: 1 as const,
-                    type: "snapshot" as const,
-                    config: (discovery === "omitted"
-                      ? {}
-                      : { directEndpoints: [] }) as unknown as ServerConfig,
-                  }).pipe(Stream.ensuring(Deferred.succeed(initialProcessed, undefined))),
-                  Stream.fromEffect(
-                    Deferred.await(finishDiscovery).pipe(
-                      Effect.as(
-                        discovery === "late-delta"
-                          ? ({
-                              version: 1 as const,
-                              type: "discoveryUpdated" as const,
-                              payload: {
-                                directEndpoints: [
-                                  { kind: "tailnet" as const, httpBaseUrl: lateAddress },
-                                ],
-                              },
-                            } satisfies ServerConfigStreamEvent)
-                          : {
-                              version: 1 as const,
-                              type: "snapshot" as const,
-                              config: {
-                                directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
-                              } as unknown as ServerConfig,
+  it.effect.each(directEndpointReports)("learns the %s direct endpoint", (discovery) =>
+    Effect.gen(function* () {
+      const withdrawnOrigin =
+        discovery === "withdrawn-upgrade" ? "https://old.example.test" : "http://192.168.1.10:3773";
+      const withdrawnId = `learned:${TARGET.environmentId}:${withdrawnOrigin}@${PUBLIC_TARGET.connectionId}`;
+      const startEntry: ConnectionCatalogEntry =
+        discovery.startsWith("withdrawn") || discovery === "omitted"
+          ? {
+              target: new BearerConnectionTarget({ ...LAN_TARGET, connectionId: withdrawnId }),
+              profile: Option.some(
+                new BearerConnectionProfile({
+                  ...Option.getOrThrow(LAN_ROUTE.profile),
+                  connectionId: withdrawnId,
+                  httpBaseUrl: `${withdrawnOrigin}/`,
+                  wsBaseUrl: `${withdrawnOrigin.replace(/^http/, "ws")}/`,
+                  learned: true,
+                }),
+              ),
+              alternateRoutes: [PUBLIC_ROUTE],
+              enabled: true,
+            }
+          : PUBLIC_ENTRY;
+      const initialProcessed = yield* Deferred.make<void>();
+      const discoveryProcessed = yield* Deferred.make<void>();
+      const discoveryStarted = yield* Deferred.make<void>();
+      const finishDiscovery = yield* Deferred.make<void>();
+      const retrying = discovery === "retry" || discovery === "retry-disconnect";
+      const saveAttempts = yield* Ref.make(0);
+      const retryWaiting = yield* Deferred.make<void>();
+      const releaseSaveLock = yield* Deferred.make<void>();
+      const lateAddress = "https://fixture.tail1234.ts.net/";
+      const learned = yield* Ref.make<ReadonlyArray<string>>([]);
+      const harness = yield* makeHarness({
+        configEvents:
+          discovery !== "initial"
+            ? Stream.concat(
+                Stream.make({
+                  version: 1 as const,
+                  type: "snapshot" as const,
+                  config: (discovery === "omitted"
+                    ? {}
+                    : { directEndpoints: [] }) as unknown as ServerConfig,
+                }).pipe(Stream.ensuring(Deferred.succeed(initialProcessed, undefined))),
+                Stream.fromEffect(
+                  Deferred.await(finishDiscovery).pipe(
+                    Effect.as(
+                      discovery === "late-delta"
+                        ? ({
+                            version: 1 as const,
+                            type: "discoveryUpdated" as const,
+                            payload: {
+                              directEndpoints: [
+                                { kind: "tailnet" as const, httpBaseUrl: lateAddress },
+                              ],
                             },
-                      ),
+                          } satisfies ServerConfigStreamEvent)
+                        : {
+                            version: 1 as const,
+                            type: "snapshot" as const,
+                            config: {
+                              directEndpoints: [{ kind: "tailnet", httpBaseUrl: lateAddress }],
+                            } as unknown as ServerConfig,
+                          },
                     ),
                   ),
-                ).pipe(
-                  Stream.concat(retrying ? Stream.never : Stream.empty),
-                  Stream.ensuring(Deferred.succeed(discoveryProcessed, undefined)),
-                )
-              : undefined,
-          checkRoute: (route) =>
-            route.target._tag === "BearerConnectionTarget"
-              ? Effect.succeed("answered")
-              : Effect.succeed("unchecked"),
-          prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
-          initialConfig: () =>
-            Effect.succeed({
-              directEndpoints:
-                discovery !== "initial"
-                  ? []
-                  : [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" }],
-            } as unknown as ServerConfig),
-        });
-        const current = yield* Ref.make(relayEntry);
-        const supervisor = yield* EnvironmentSupervisor.make(relayEntry, {
-          initiallyDesired: true,
-          learnRoutes: ({ activeRoute, reported }) =>
-            Effect.gen(function* () {
-              yield* Deferred.succeed(discoveryStarted, undefined);
-              const entry = yield* Ref.get(current);
-              const routes = mergeLearnedRoutes({
-                entry,
-                activeRoute,
-                reported,
-                allowInsecure: true,
-              });
-              if (routes === null) return Option.none();
-              if (retrying) {
-                const attempt = yield* Ref.updateAndGet(saveAttempts, (count) => count + 1);
-                if (attempt === 1 || (attempt === 2 && discovery === "retry")) {
-                  return yield* transient("Temporary storage failure.");
-                }
-                if (discovery === "retry-disconnect") {
-                  yield* Deferred.succeed(retryWaiting, undefined);
-                  yield* Deferred.await(releaseSaveLock);
-                }
+                ),
+              ).pipe(
+                Stream.concat(retrying ? Stream.never : Stream.empty),
+                Stream.ensuring(Deferred.succeed(discoveryProcessed, undefined)),
+              )
+            : undefined,
+        checkRoute: (route) => Effect.succeed(isLearned(route) ? "answered" : "unchecked"),
+        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+        initialConfig: () =>
+          Effect.succeed({
+            directEndpoints:
+              discovery !== "initial"
+                ? []
+                : [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" }],
+          } as unknown as ServerConfig),
+      });
+      const current = yield* Ref.make(startEntry);
+      const supervisor = yield* EnvironmentSupervisor.make(startEntry, {
+        initiallyDesired: true,
+        learnRoutes: ({ activeRoute, reported }) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(discoveryStarted, undefined);
+            const entry = yield* Ref.get(current);
+            const routes = mergeLearnedRoutes({
+              entry,
+              activeRoute,
+              reported,
+              allowInsecure: true,
+            });
+            if (routes === null) return Option.none();
+            if (retrying) {
+              const attempt = yield* Ref.updateAndGet(saveAttempts, (count) => count + 1);
+              if (attempt === 1 || (attempt === 2 && discovery === "retry")) {
+                return yield* transient("Temporary storage failure.");
               }
-              const next = entryWithRoutes(entry, routes);
-              yield* Ref.set(current, next);
-              yield* Ref.update(learned, (all) => [
-                ...all,
-                ...routes.filter(isLearned).map((route) => connectionRouteId(route.target)),
-              ]);
-              return Option.some(next);
-            }),
-        }).pipe(Effect.provide(harness.dependencies));
+              if (discovery === "retry-disconnect") {
+                yield* Deferred.succeed(retryWaiting, undefined);
+                yield* Deferred.await(releaseSaveLock);
+              }
+            }
+            const next = entryWithRoutes(entry, routes);
+            yield* Ref.set(current, next);
+            yield* Ref.update(learned, (all) => [
+              ...all,
+              ...routes.filter(isLearned).map((route) => connectionRouteId(route.target)),
+            ]);
+            return Option.some(next);
+          }),
+      }).pipe(Effect.provide(harness.dependencies));
 
-        if (discovery === "omitted") {
-          yield* Deferred.await(initialProcessed);
-          expect(yield* Ref.get(current)).toEqual(relayEntry);
-          expect(yield* Ref.get(learned)).toEqual([]);
-        } else {
-          yield* Deferred.await(discoveryStarted);
-        }
-        yield* Deferred.succeed(finishDiscovery, undefined);
-        if (discovery === "retry") {
-          yield* TestClock.adjust("5 seconds");
-          expect(yield* Ref.get(learned)).toContain(
-            `learned:${TARGET.environmentId}:https://fixture.tail1234.ts.net`,
-          );
-          return;
-        }
-        if (discovery === "retry-disconnect") {
-          yield* TestClock.adjust("2 seconds");
-          yield* Deferred.await(retryWaiting);
-          yield* supervisor.disconnect;
-          yield* TestClock.adjust(0);
-          const released = yield* Ref.get(harness.releaseCount);
-          yield* Deferred.succeed(releaseSaveLock, undefined);
-          expect(released).toBe(1);
-          return;
-        }
-        if (discovery === "withdrawn-upgrade") {
-          yield* Deferred.await(discoveryProcessed);
-          yield* TestClock.adjust("60 seconds");
-          expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBe(2);
-          return;
-        }
-        if (discovery === "withdrawn" || discovery === "omitted") {
-          yield* Deferred.await(discoveryProcessed);
-          expect(yield* Ref.get(learned)).toContain(
-            `learned:${TARGET.environmentId}:https://fixture.tail1234.ts.net`,
-          );
-          expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBe(1);
-          return;
-        }
-        yield* awaitState(
-          supervisor.state,
-          (state) => state.phase === "connected" && state.generation === 2,
+      if (discovery === "omitted") {
+        yield* Deferred.await(initialProcessed);
+        expect(yield* Ref.get(current)).toEqual(startEntry);
+        expect(yield* Ref.get(learned)).toEqual([]);
+      } else {
+        yield* Deferred.await(discoveryStarted);
+      }
+      yield* Deferred.succeed(finishDiscovery, undefined);
+      if (discovery === "retry") {
+        yield* TestClock.adjust("5 seconds");
+        expect(yield* Ref.get(learned)).toContain(
+          `learned:${TARGET.environmentId}:https://fixture.tail1234.ts.net@${PUBLIC_TARGET.connectionId}`,
         );
-        expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target._tag).toBe(
-          "BearerConnectionTarget",
+        return;
+      }
+      if (discovery === "retry-disconnect") {
+        yield* TestClock.adjust("2 seconds");
+        yield* Deferred.await(retryWaiting);
+        yield* supervisor.disconnect;
+        yield* TestClock.adjust(0);
+        const released = yield* Ref.get(harness.releaseCount);
+        yield* Deferred.succeed(releaseSaveLock, undefined);
+        expect(released).toBe(1);
+        return;
+      }
+      if (discovery === "withdrawn-upgrade") {
+        yield* Deferred.await(discoveryProcessed);
+        yield* TestClock.adjust("60 seconds");
+        expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBe(2);
+        return;
+      }
+      if (discovery === "withdrawn" || discovery === "omitted") {
+        yield* Deferred.await(discoveryProcessed);
+        expect(yield* Ref.get(learned)).toContain(
+          `learned:${TARGET.environmentId}:https://fixture.tail1234.ts.net@${PUBLIC_TARGET.connectionId}`,
         );
-        expect(yield* Ref.get(learned)).toEqual([
-          `learned:${TARGET.environmentId}:${discovery !== "initial" ? "https://fixture.tail1234.ts.net" : "http://192.168.1.10:3773"}`,
-        ]);
-      }),
+        expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBe(1);
+        return;
+      }
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 2,
+      );
+      const learnedId = `learned:${TARGET.environmentId}:${discovery !== "initial" ? "https://fixture.tail1234.ts.net" : "http://192.168.1.10:3773"}@${PUBLIC_TARGET.connectionId}`;
+      expect(
+        connectionRouteId(
+          Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target,
+        ),
+      ).toBe(learnedId);
+      expect(yield* Ref.get(learned)).toEqual([learnedId]);
+    }),
   );
 
   it.effect("switches to a ready alternate route when the live HTTP origin stops answering", () =>
@@ -2339,7 +2071,7 @@ describe("EnvironmentSupervisor background fibers", () => {
           ),
         ),
       });
-      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+      const supervisor = yield* EnvironmentSupervisor.make(PUBLIC_ENTRY, {
         initiallyDesired: true,
       }).pipe(
         Effect.provideService(Connectivity.Connectivity, dying),

@@ -1,17 +1,21 @@
-# Product usage data and diagnostics
+# Telemetry and network requests
 
-This build of T3 Code collects no product usage data. The server, desktop, web, and mobile apps send no analytics events, crash reports, connection traces, or agent feedback reports to T3 or anyone else, and they create no install or device IDs to identify you.
+T3 Code sends no telemetry, product analytics, or crash reports, and it creates no install or device IDs. It never checks for a newer version of itself or of your agent CLIs, and it has no account to sign in to. Diagnostics stay on your machine: the local trace file, **Settings → Maintenance → Diagnostics**, and `t3 trace`.
 
-Diagnostics stay on your machine (the local trace file and **Settings → Diagnostics**) unless you export them to a receiver you run yourself, as described below. `T3CODE_TELEMETRY_ENABLED`, `DO_NOT_TRACK`, and the managed policy `telemetry` key are still accepted, but there is nothing left for them to turn off.
+This page covers T3 Code built from this source. T3's official builds follow [T3's privacy policy](https://t3.codes/privacy-policy) instead. Those are the release downloads and package-manager installs, the App Store and Google Play apps, `app.t3.codes`, and the server that [desktop SSH setup](./remote-access.md#desktop-managed-ssh) installs.
 
-## Features that still use the network
+## Requests T3 Code still makes
 
-These send data only because you use the feature:
+Each of these happens only when you use the feature it belongs to:
 
-- **T3 Connect** routes remote connections through the T3 Connect relay.
-- **Publish agent activity** (**Settings → Sharing & access**) sends project and thread titles, model names, and turn status to the relay for [mobile notifications and live activities](./mobile-notifications.md). Turn it off on the host if you don't want it.
-- Codex's `/feedback` command sends your report to OpenAI when you run it.
-- The mobile app checks Expo's update service for app updates on launch.
+- **Coding agents**: Agent CLIs and SDKs send your prompts and code to their own vendors (Anthropic, OpenAI, Google, and so on) under the vendor's terms. T3 Code launches Claude Code with `DISABLE_TELEMETRY=1` and `DISABLE_ERROR_REPORTING=1`, and Codex with `-c analytics.enabled=false`, unless you set them yourself. Other agents follow their own settings. Codex's `/feedback` command uploads your report to OpenAI when you run it.
+- **Installs you start**: Setting up an agent runs its vendor's installer or downloads the vendor's release, such as the Antigravity managed runtime from Google or managed Codex from OpenAI's GitHub releases. The first server browser tab or HTML render downloads headless Chromium from Google. Local voice models come from Hugging Face and their engine from GitHub. Device tools come from npm.
+- **ACP Registry agents**: Adding one downloads the registry index from `cdn.agentclientprotocol.com` and then the agent. While a registry agent is set up, T3 Code refreshes the index in the background to keep that agent current ([details](./providers-acp.md#installation-and-updates)).
+- **Desktop SSH setup**: Downloads the official T3 Code release of the same version from GitHub onto the SSH host ([details](./remote-access.md#desktop-managed-ssh)).
+- **Usage cost estimates**: **Usage** downloads LiteLLM's public model price table from GitHub when it needs prices, usually once a day.
+- **Grok Build limits**: Once you allow [usage access](./usage.md#understand-your-usage) for a Grok Build instance, T3 Code reads its monthly quota from Cursor's API with that instance's sign-in. Other limits that read an agent's sign-in wait for the same permission.
+- **Services you set up**: Source control hosts and issue trackers, text generators, voice providers, usage hubs and HTTP quota sources, MCP servers, 1Password, Expo for devices, your own OpenTelemetry receiver, linked environments, and webhooks that outside agents subscribe to.
+- **Content you view**: Rendered Markdown loads remote images from the host its author names. Pull request lists show author avatars from the source control host, and Codex connector and ACP Registry agent icons load from their vendors. Searching for a VS Code theme to import queries Open VSX.
 
 ## Export diagnostics to your own OpenTelemetry receiver
 

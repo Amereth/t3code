@@ -9,7 +9,6 @@ import * as Result from "effect/Result";
 import * as ChildProcess from "effect/process/ChildProcess";
 
 import { createMuseSdkHost, makeMuseEnvironment } from "./sdk.ts";
-import { parseMuseVersion } from "./maintenance.ts";
 import {
   discoverMuseModels,
   museModelCapabilities,
@@ -21,11 +20,16 @@ import {
   DEFAULT_TIMEOUT_MS,
   isCommandMissingCause,
   parseCliVersionResult,
+  parseGenericCliVersion,
   providerModelsFromSettings,
   providerProbeEnvironment,
   spawnAndCollect,
   type ProviderProbeResult,
 } from "@t3tools/provider-core/server/snapshotProbe";
+
+export function parseMuseVersion(output: string): string | null {
+  return output.match(/\b\d+\.\d+\.\d+-R\d+(?:\.\d+)?\b/)?.[0] ?? parseGenericCliVersion(output);
+}
 
 const MUSE_PRESENTATION = {
   displayName: "Muse Code",

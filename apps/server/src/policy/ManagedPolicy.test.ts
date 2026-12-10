@@ -60,17 +60,16 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         JSON.stringify({
           schemaVersion: 1,
           organization: "Example Corp",
-          limits: { webhookTasks: false, telemetry: true, previewTunnel: false },
+          limits: { webhookTasks: false, telemetry: false, previewTunnel: false },
         }),
       );
+      // Retired limits still decode so older policy files load, but reach no client.
       assert.deepEqual(policy.summary?.limits, {
         webhookTasks: false,
-        telemetry: true,
         previewTunnel: false,
       });
       assert.equal(ManagedPolicy.deniedBy(policy, "webhookTasks"), "Example Corp");
       assert.equal(ManagedPolicy.deniedBy(policy, "previewTunnel"), "Example Corp");
-      assert.isUndefined(ManagedPolicy.deniedBy(policy, "telemetry"));
     }),
   );
 
@@ -81,7 +80,7 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         [
           "{ not json",
           // An unknown key may be a restriction from a newer release.
-          JSON.stringify({ ...base, limits: { connect: false, futureLimit: true } }),
+          JSON.stringify({ ...base, limits: { webhookTasks: false, futureLimit: true } }),
           JSON.stringify({ ...base, settings: { notASetting: { value: 1, locked: true } } }),
           JSON.stringify({
             ...base,
@@ -392,29 +391,16 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
     }),
   );
 
-  it.effect(
-    "tells clients how updates are managed and refuses an update feed it cannot trust",
-    () =>
-      Effect.gen(function* () {
-        const base = { schemaVersion: 1, organization: "Example Corp" };
-        const updates = {
-          mode: "auto" as const,
-          feedUrl: "https://updates.example/t3",
-          allowNightly: false,
-        };
-        const policy = yield* loadFrom(JSON.stringify({ ...base, limits: { updates } }));
-        const { feedUrl: _feedUrl, ...clientUpdates } = updates;
-        assert.deepEqual(policy.summary?.limits, { updates: clientUpdates });
-        for (const invalid of [
-          { mode: "auto", feedUrl: "http://updates.example/t3" },
-          { mode: "manual" },
-          { mode: "sometimes" },
-          { mode: "auto", pinVersion: "1.2.3" },
-        ]) {
-          yield* loadFrom(JSON.stringify({ ...base, limits: { updates: invalid } })).pipe(
-            Effect.flip,
-          );
-        }
-      }),
+  it.effect("still loads a policy written for builds that had an updater", () =>
+    Effect.gen(function* () {
+      const policy = yield* loadFrom(
+        JSON.stringify({
+          schemaVersion: 1,
+          organization: "Example Corp",
+          limits: { updates: { mode: "off", feedUrl: "https://updates.example/t3" } },
+        }),
+      );
+      assert.deepEqual(policy.summary?.limits, {});
+    }),
   );
 });

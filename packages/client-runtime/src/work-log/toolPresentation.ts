@@ -39,17 +39,6 @@ function imageUrl(value: unknown): string | undefined {
   }
 }
 
-function pageUrl(value: unknown): string | undefined {
-  const raw = trimmedString(value, 4096);
-  if (!raw) return undefined;
-  try {
-    const url = new URL(raw);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function nativeAppReference(value: unknown): ToolActivityNativeAppReference | undefined {
   const app = asRecord(value);
   const appId = trimmedString(app?.appId, 512);
@@ -65,19 +54,6 @@ function nativeAppReference(value: unknown): ToolActivityNativeAppReference | un
 
 function activityIcon(value: unknown): ToolActivityIcon | undefined {
   const icon = asRecord(value);
-  if (icon?._tag === "website") {
-    const resolvedPageUrl = pageUrl(icon.pageUrl);
-    const faviconUrl = imageUrl(icon.faviconUrl);
-    const faviconUrlDark = imageUrl(icon.faviconUrlDark);
-    if (resolvedPageUrl) {
-      return {
-        _tag: "website",
-        pageUrl: resolvedPageUrl,
-        ...(faviconUrl ? { faviconUrl } : {}),
-        ...(faviconUrlDark ? { faviconUrlDark } : {}),
-      };
-    }
-  }
   if (icon?._tag === "native-app") {
     const app = nativeAppReference(icon.app);
     if (app) return { _tag: "native-app", app };

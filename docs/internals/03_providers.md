@@ -67,9 +67,10 @@ and permission claims match what the protocol can enforce.
 - **Health checks must stay passive.** Background status and model probes must never open a session
   that starts MCP servers, runs hooks, or launches a login flow. Reserve heavier probes for explicit
   refresh or setup.
-- **Updates run only through a provably owning installer.** Prove ownership from the resolved
-  executable path (or use a self-updater that checks its own install); leave ambiguous, pinned, or
-  read-only installs (such as Nix) manual-only.
+- **Users update their own CLIs.** T3 Code installs a missing CLI with the vendor's installer and
+  replaces only runtimes it manages itself (the managed Antigravity and Codex runtimes, ACP
+  Registry agents). It never runs a self-updater or package manager against an install it did not
+  make.
 - **Attachments stay outside the project workspace.** Never copy uploads into the project tree to
   bypass a provider's sandbox or approval rules.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
@@ -77,12 +78,11 @@ and permission claims match what the protocol can enforce.
 
 ## Model manifest
 
-The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) enables
-offline startup while remote fetches from `main` update metadata between releases. A bundled
-manifest outranks the cached remote copy by `updatedAt`, so **bump `updatedAt` on every edit**.
-Declare broken-version minimums in the manifest policy rather than as driver constants. Test catalog
-and adapter semantics with synthetic model names so adding a model never requires duplicating config
-in tests.
+The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) is the only
+source of model and compatibility metadata; the server never fetches a newer copy, so a change
+reaches users with the next release. Declare broken-version minimums in the manifest policy rather
+than as driver constants. Test catalog and adapter semantics with synthetic model names so adding a
+model never requires duplicating config in tests.
 
 ## Cross-provider traps and testing
 

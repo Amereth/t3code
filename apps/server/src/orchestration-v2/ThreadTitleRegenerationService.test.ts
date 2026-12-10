@@ -480,6 +480,7 @@ describe("ThreadTitleRegenerationService", () => {
 
           const call = harness.generateThreadTitle.mock.calls[index]?.[0];
           assert.equal(call?.previousTitle, "Seed title");
+          assert.deepEqual(call?.modelSelection, modelSelection);
           assert.equal(call?.cwd, testCase.cwd);
           assert.include(call?.message, "USER:\nInvestigate the flaky login test");
           const projection = yield* threads.getThreadProjection(threadId);

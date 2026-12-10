@@ -62,7 +62,7 @@ export type ModelOption = {
 
 type ProviderUpdateRequired = Pick<
   T3ServerConfig["providers"][number],
-  "driver" | "updateRequiredModels" | "versionAdvisory"
+  "driver" | "updateRequiredModels"
 >;
 
 export type ProviderGroup = {
@@ -488,7 +488,6 @@ function computeModelOptions(
       ? {
           driver: provider.driver,
           updateRequiredModels: provider.updateRequiredModels,
-          ...(provider.versionAdvisory ? { versionAdvisory: provider.versionAdvisory } : {}),
         }
       : undefined;
     const preferences = config?.settings?.providerModelPreferences?.[provider.instanceId];

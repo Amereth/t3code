@@ -63,7 +63,6 @@ import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/t
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
-import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
 import { useMarkdownCodeHighlight } from "./markdownCodeHighlightState";
 import { highlightCommand, type HighlightedLines, withTokenStarts } from "../../lib/highlights";
 import {
@@ -1781,22 +1780,8 @@ function ToolActivityIconView(props: {
   readonly fallbackColor: ColorValue;
   readonly themeAppearance: "light" | "dark";
 }) {
-  if (!props.icon) {
+  if (!props.icon || props.icon._tag === "website") {
     return <WorkLogIcon icon={props.fallback} color={props.fallbackColor} />;
-  }
-  if (props.icon._tag === "website") {
-    const source = toolActivityFaviconUrl(props.icon, props.themeAppearance, 32);
-    return source ? (
-      <ToolActivityImage
-        key={source}
-        source={source}
-        fallback={props.fallback}
-        color={props.fallbackColor}
-        themeAppearance={props.themeAppearance}
-      />
-    ) : (
-      <WorkLogIcon icon={props.fallback} color={props.fallbackColor} />
-    );
   }
   if (props.icon._tag === "themed-logo") {
     const source =

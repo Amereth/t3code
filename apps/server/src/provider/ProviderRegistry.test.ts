@@ -32,8 +32,6 @@ import {
   ServerSettings,
   ServerProvider,
   type ServerProviderSlashCommand,
-  type ServerProviderUpdateState,
-  type ServerProviderVersionAdvisoryStatus,
   type ServerSettings as ContractServerSettings,
 } from "@t3tools/contracts";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -56,7 +54,6 @@ import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ResetCreditCoordinator from "./resetCreditCoordinator.ts";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as OpenCodeRuntime from "@t3tools/provider-opencode/server/OpenCodeRuntime";
 import * as OpenCodeServerLedger from "@t3tools/provider-opencode/server/OpenCodeServerLedger";
@@ -81,9 +78,7 @@ import type {
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
-import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
@@ -188,13 +183,6 @@ const makeWorkspaceRescanHarness = Effect.gen(function* () {
       displayName: undefined,
       enabled: true,
       snapshot: {
-        resolveMaintenance: () =>
-          Effect.succeed(
-            makeManualOnlyProviderMaintenanceCapabilities({
-              provider: driver,
-              packageName: null,
-            }),
-          ),
         getSnapshot: Effect.succeed(provider),
         refresh: Effect.succeed(provider),
         streamChanges: Stream.empty,
@@ -478,88 +466,7 @@ const awaitPersistedProvider = (
     Effect.forkScoped,
   );
 
-const codexUpdateSnapshot = (advisory: ServerProviderVersionAdvisoryStatus) =>
-  ({
-    instanceId: ProviderInstanceId.make("codex"),
-    driver: ProviderDriverKind.make("codex"),
-    status: "ready",
-    enabled: true,
-    installed: true,
-    auth: { status: "authenticated" },
-    checkedAt: "2026-06-10T00:00:00.000Z",
-    version: "1.0.0",
-    models: [],
-    slashCommands: [],
-    skills: [],
-    versionAdvisory: {
-      status: advisory,
-      currentVersion: "1.0.0",
-      latestVersion: advisory === "unknown" ? null : advisory === "current" ? "1.0.0" : "2.0.0",
-      updateCommand: null,
-      canUpdate: true,
-      checkedAt: "2026-06-10T00:00:00.000Z",
-      message: null,
-    },
-  }) as const satisfies ServerProvider;
-
-const makeUpdateState = (status: ServerProviderUpdateState["status"]) =>
-  ({
-    status,
-    startedAt: "2026-06-10T00:00:00.000Z",
-    finishedAt: status === "queued" || status === "running" ? null : "2026-06-10T00:01:00.000Z",
-    message: `update ${status}`,
-    output: null,
-  }) satisfies ServerProviderUpdateState;
-
-// One Codex instance whose probe returns whatever `snapshot` currently holds.
-const buildRegistryOverSnapshot = Effect.fn("buildRegistryOverSnapshot")(function* (
-  snapshot: Ref.Ref<ServerProvider>,
-) {
-  const driver = ProviderDriverKind.make("codex");
-  const instance = {
-    instanceId: ProviderInstanceId.make("codex"),
-    driverKind: driver,
-    continuationIdentity: { driverKind: driver, continuationKey: "codex:instance:codex" },
-    displayName: undefined,
-    enabled: true,
-    snapshot: {
-      resolveMaintenance: () =>
-        Effect.succeed(
-          makeManualOnlyProviderMaintenanceCapabilities({ provider: driver, packageName: null }),
-        ),
-      getSnapshot: Ref.get(snapshot),
-      refresh: Ref.get(snapshot),
-      streamChanges: Stream.empty,
-      applyUsageLimits: () => Effect.void,
-    },
-    orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
-    textGeneration: {} as ProviderInstance["textGeneration"],
-  } satisfies ProviderInstance;
-  const layerInstanceRegistry = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
-    getInstance: (instanceId) =>
-      Effect.succeed(instanceId === instance.instanceId ? instance : undefined),
-    listInstances: Effect.succeed([instance]),
-    listUnavailable: Effect.succeed([]),
-    streamChanges: Stream.empty,
-    subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
-  });
-  const scope = yield* Scope.make();
-  yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-  return yield* Layer.build(
-    ProviderRegistry.layer.pipe(
-      Layer.provide(layerUnusedMutator),
-      Layer.provideMerge(layerInstanceRegistry),
-      Layer.provideMerge(
-        ServerConfig.layerTest(process.cwd(), { prefix: "t3-provider-registry-update-state-" }),
-      ),
-      Layer.provideMerge(layerBackgroundPolicyAlwaysRun),
-      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-    ),
-  ).pipe(Scope.provide(scope));
-});
-
 const layerTestNodeServices = Layer.mergeAll(
-  ProviderLatestVersions.layer,
   NodeServices.layer,
   NodeCrypto.layer,
   Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
@@ -1489,13 +1396,6 @@ it.layer(
                 displayName: undefined,
                 continuationIdentity: { driverKind, continuationKey: `${driverKind}:late-path` },
                 snapshot: {
-                  resolveMaintenance: () =>
-                    Effect.succeed(
-                      makeManualOnlyProviderMaintenanceCapabilities({
-                        provider: driverKind,
-                        packageName: null,
-                      }),
-                    ),
                   getSnapshot: Ref.get(current),
                   refresh: Effect.gen(function* () {
                     if (first && !replay) {
@@ -1664,13 +1564,6 @@ it.layer(
             displayName: undefined,
             enabled: true,
             snapshot: {
-              resolveMaintenance: () =>
-                Effect.succeed(
-                  makeManualOnlyProviderMaintenanceCapabilities({
-                    provider: cachedProvider.driver,
-                    packageName: null,
-                  }),
-                ),
               getSnapshot: Ref.get(currentProvider),
               isAwaitingFirstCheck: Ref.get(currentProvider).pipe(
                 Effect.map((provider) => provider === pendingProvider),
@@ -1774,13 +1667,6 @@ it.layer(
             displayName: undefined,
             enabled: true,
             snapshot: {
-              resolveMaintenance: () =>
-                Effect.succeed(
-                  makeManualOnlyProviderMaintenanceCapabilities({
-                    provider: cachedProvider.driver,
-                    packageName: null,
-                  }),
-                ),
               getSnapshot: Effect.succeed(failedProvider),
               isAwaitingFirstCheck: Effect.succeed(false),
               refresh: Effect.succeed(failedProvider),
@@ -1995,10 +1881,6 @@ it.layer(
 
     it.effect("invalidates model caches only for an explicit model refresh", () =>
       Effect.gen(function* () {
-        const forceRefreshCalls = yield* Ref.make(0);
-        const manifest = yield* Ref.make(ModelManifest.BUNDLED_MODEL_MANIFEST);
-        const updateEvents = yield* Ref.make<ReadonlyArray<string>>([]);
-        const hookFails = yield* Ref.make(false);
         const makeInstance = (name: string) =>
           Effect.gen(function* () {
             const driver = ProviderDriverKind.make("codex");
@@ -2019,7 +1901,6 @@ it.layer(
             const snapshotRef = yield* Ref.make<ServerProvider>(provider);
             const invalidations = yield* Ref.make(0);
             const probes = yield* Ref.make(0);
-            const maintenanceReads = yield* Ref.make<ReadonlyArray<boolean | "afterUpdate">>([]);
             const usageReads = yield* Ref.make<ReadonlyArray<boolean>>([]);
             const instance = {
               instanceId,
@@ -2031,15 +1912,6 @@ it.layer(
               displayName: undefined,
               enabled: true,
               snapshot: {
-                resolveMaintenance: (options) =>
-                  Ref.update(maintenanceReads, (reads) => [...reads, options?.fresh === true]).pipe(
-                    Effect.as(
-                      makeManualOnlyProviderMaintenanceCapabilities({
-                        provider: driver,
-                        packageName: `${name}-package`,
-                      }),
-                    ),
-                  ),
                 getSnapshot: Ref.get(snapshotRef),
                 refresh: Ref.update(probes, (count) => count + 1).pipe(
                   Effect.andThen(Ref.get(snapshotRef)),
@@ -2056,31 +1928,12 @@ it.layer(
                 streamChanges: Stream.empty,
                 applyUsageLimits: () => Effect.void,
               },
-              invalidateCaches: Ref.update(invalidations, (count) => count + 1).pipe(
-                Effect.andThen(
-                  Ref.update(updateEvents, (events) => [...events, `invalidate:${name}`]),
-                ),
-              ),
-              afterUpdate: Ref.update(maintenanceReads, (reads) => [
-                ...reads,
-                "afterUpdate" as const,
-              ]).pipe(
-                Effect.andThen(
-                  Ref.update(updateEvents, (events) => [...events, `afterUpdate:${name}`]),
-                ),
-                Effect.andThen(Ref.get(hookFails)),
-                Effect.flatMap((fails) =>
-                  fails
-                    ? Effect.fail(new ProviderDriverError({ driver, instanceId, detail: "hook" }))
-                    : Effect.void,
-                ),
-              ),
+              invalidateCaches: Ref.update(invalidations, (count) => count + 1),
               orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
               textGeneration: {} as ProviderInstance["textGeneration"],
             } satisfies ProviderInstance;
-            const takeMaintenanceReads = Ref.getAndSet(maintenanceReads, []);
             const takeUsageReads = Ref.getAndSet(usageReads, []);
-            return { instance, invalidations, probes, takeMaintenanceReads, takeUsageReads };
+            return { instance, invalidations, probes, takeUsageReads };
           });
         const first = yield* makeInstance("codex_first");
         const second = yield* makeInstance("codex_second");
@@ -2096,80 +1949,26 @@ it.layer(
             subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
           },
         );
-        const layerModelManifest = Layer.succeed(ModelManifest.ModelManifest, {
-          current: Ref.get(manifest),
-          refresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          forceRefresh: Ref.update(forceRefreshCalls, (count) => count + 1).pipe(
-            Effect.as(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          ),
-          refreshOnDemand: Ref.get(manifest),
-          refreshInBackground: Effect.void,
-        });
-        const layerLatestVersions = Layer.effect(
-          ProviderLatestVersions.ProviderLatestVersions,
-          ProviderLatestVersions.make([
-            ["codex_first-package", "1.0.0"],
-            ["codex_second-package", "1.0.0"],
-          ]),
-        );
-        const readCachedVersion = (key: string, latest = "2.0.0") =>
-          ProviderLatestVersions.ProviderLatestVersions.use((latestVersions) =>
-            latestVersions.cached(key, Effect.succeed(latest)),
-          );
 
         yield* Effect.gen(function* () {
           const registry = yield* ProviderRegistry.ProviderRegistry;
 
           yield* registry.refreshInstance(first.instance.instanceId);
           yield* registry.refresh();
-          assert.strictEqual(yield* Ref.get(forceRefreshCalls), 0);
           assert.strictEqual(yield* Ref.get(first.invalidations), 0);
-          assert.strictEqual(yield* readCachedVersion("codex_first-package"), "1.0.0");
-          yield* first.takeMaintenanceReads;
 
           yield* registry.invalidateModelCaches({ instanceId: first.instance.instanceId });
-          // The instance refresh that follows resolves installer metadata fresh itself.
-          assert.deepStrictEqual(yield* first.takeMaintenanceReads, [false]);
-          assert.strictEqual(yield* Ref.get(forceRefreshCalls), 1);
           assert.strictEqual(yield* Ref.get(first.invalidations), 1);
           assert.strictEqual(yield* Ref.get(second.invalidations), 0);
-          assert.strictEqual(yield* readCachedVersion("codex_first-package"), "2.0.0");
-          assert.strictEqual(yield* readCachedVersion("codex_second-package"), "1.0.0");
 
           yield* registry.invalidateModelCaches({});
           assert.strictEqual(yield* Ref.get(first.invalidations), 2);
           assert.strictEqual(yield* Ref.get(second.invalidations), 1);
-          assert.strictEqual(yield* readCachedVersion("codex_second-package"), "2.0.0");
-          yield* first.takeMaintenanceReads;
 
-          // Only a cached workspace refresh leaves the fresh resolution to this call.
-          const workspace = { instanceId: first.instance.instanceId, cwd: process.cwd() };
-          yield* registry.invalidateModelCaches(workspace);
-          assert.deepStrictEqual(yield* first.takeMaintenanceReads, [true]);
-          yield* registry.invalidateModelCaches({ ...workspace, fresh: true });
-          assert.deepStrictEqual(yield* first.takeMaintenanceReads, [false]);
-
-          // An opened model picker probes only when the manifest differs from what the last pass saw.
-          const probesBefore = yield* Ref.get(second.probes);
-          yield* registry.refreshModelCatalog;
-          assert.strictEqual(yield* Ref.get(second.probes), probesBefore);
-          assert.strictEqual(yield* readCachedVersion("codex_second-package", "3.0.0"), "2.0.0");
-          yield* Ref.set(manifest, {
-            ...ModelManifest.BUNDLED_MODEL_MANIFEST,
-            updatedAt: "2999-01-01T00:00:00Z",
-          });
-          yield* registry.refreshModelCatalog;
-          yield* registry.refreshModelCatalog;
-          assert.strictEqual(yield* Ref.get(second.probes), probesBefore + 1);
-          // A changed manifest also rechecks latest CLI versions.
-          assert.strictEqual(yield* readCachedVersion("codex_second-package", "3.0.0"), "3.0.0");
-
-          // A limits refresh updates limits directly and skips full probes and maintenance checks.
+          // A limits refresh updates limits directly and skips full probes.
           const probesBeforeLimits = yield* Ref.get(first.probes);
-          yield* first.takeMaintenanceReads;
           yield* registry.refreshUsageLimits();
           assert.strictEqual(yield* Ref.get(first.probes), probesBeforeLimits);
-          assert.deepStrictEqual(yield* first.takeMaintenanceReads, []);
           const refreshedFirst = (yield* registry.getProviders).find(
             (entry) => entry.instanceId === first.instance.instanceId,
           );
@@ -2180,36 +1979,11 @@ it.layer(
           yield* registry.refreshUsageLimits(second.instance.instanceId, { fresh: true });
           assert.deepStrictEqual(yield* first.takeUsageReads, [true]);
           assert.deepStrictEqual(yield* second.takeUsageReads, [false, true, true]);
-
-          yield* first.takeMaintenanceReads;
-          yield* Ref.set(updateEvents, []);
-          yield* registry.refreshAfterUpdate(first.instance.driverKind, first.instance.instanceId);
-          assert.deepStrictEqual((yield* first.takeMaintenanceReads).slice(0, 2), [
-            "afterUpdate",
-            true,
-          ]);
-          assert.notInclude(yield* second.takeMaintenanceReads, "afterUpdate");
-          // Instances sharing the replaced service must not cache its old version.
-          assert.strictEqual((yield* Ref.get(updateEvents))[0], "afterUpdate:codex_first");
-
-          // A failed hook leaves the probe to report what is running.
-          yield* Ref.set(hookFails, true);
-          const probesBeforeFailedHook = yield* Ref.get(first.probes);
-          const refreshed = yield* registry.refreshAfterUpdate(
-            first.instance.driverKind,
-            first.instance.instanceId,
-          );
-          assert.strictEqual(yield* Ref.get(first.probes), probesBeforeFailedHook + 1);
-          assert.include(
-            refreshed.map((provider) => provider.instanceId),
-            first.instance.instanceId,
-          );
         }).pipe(
           Effect.provide(
             ProviderRegistry.layer.pipe(
               Layer.provideMerge(layerInstanceRegistry),
-              Layer.provideMerge(layerModelManifest),
-              Layer.provideMerge(layerLatestVersions),
+              Layer.provideMerge(ModelManifest.layer),
               Layer.provide(layerUnusedMutator),
               Layer.provideMerge(
                 ServerConfig.layerTest(process.cwd(), {
@@ -2252,13 +2026,6 @@ it.layer(
             displayName: undefined,
             enabled: true,
             snapshot: {
-              resolveMaintenance: () =>
-                Effect.succeed(
-                  makeManualOnlyProviderMaintenanceCapabilities({
-                    provider: driver,
-                    packageName: null,
-                  }),
-                ),
               getSnapshot: Effect.succeed(provider),
               refresh: Effect.succeed(provider),
               streamChanges: Stream.empty,
@@ -2371,13 +2138,6 @@ it.layer(
               displayName: undefined,
               enabled: true,
               snapshot: {
-                resolveMaintenance: () =>
-                  Effect.succeed(
-                    makeManualOnlyProviderMaintenanceCapabilities({
-                      provider: driver,
-                      packageName: null,
-                    }),
-                  ),
                 getSnapshot: Effect.succeed(provider),
                 refresh: Effect.succeed(provider),
                 streamChanges: Stream.empty,
@@ -2476,13 +2236,6 @@ it.layer(
           displayName: undefined,
           enabled: true,
           snapshot: {
-            resolveMaintenance: () =>
-              Effect.succeed(
-                makeManualOnlyProviderMaintenanceCapabilities({
-                  provider: driver,
-                  packageName: null,
-                }),
-              ),
             getSnapshot: Effect.succeed(provider),
             refresh: Effect.succeed(provider),
             streamChanges: Stream.empty,
@@ -2573,13 +2326,6 @@ it.layer(
             displayName: undefined,
             enabled: true,
             snapshot: {
-              resolveMaintenance: () =>
-                Effect.succeed(
-                  makeManualOnlyProviderMaintenanceCapabilities({
-                    provider: driver,
-                    packageName: null,
-                  }),
-                ),
               getSnapshot: Ref.get(latestSnapshot),
               refresh: Effect.gen(function* () {
                 const call = yield* Ref.updateAndGet(refreshCalls, (count) => count + 1);
@@ -2612,19 +2358,12 @@ it.layer(
             subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
           },
         );
-        const layerModelManifest = Layer.succeed(ModelManifest.ModelManifest, {
-          current: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          refresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          forceRefresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          refreshOnDemand: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          refreshInBackground: Effect.void,
-        });
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
         const runtimeServices = yield* Layer.build(
           ProviderRegistry.layer.pipe(
             Layer.provide(layerUnusedMutator),
-            Layer.provide(layerModelManifest),
+            Layer.provide(ModelManifest.layer),
             Layer.provideMerge(instanceRegistryLayer),
             Layer.provideMerge(
               ServerConfig.layerTest(process.cwd(), {
@@ -2717,13 +2456,6 @@ it.layer(
           displayName: undefined,
           enabled: true,
           snapshot: {
-            resolveMaintenance: () =>
-              Effect.succeed(
-                makeManualOnlyProviderMaintenanceCapabilities({
-                  provider: driver,
-                  packageName: null,
-                }),
-              ),
             getSnapshot: Ref.get(snapshotRef),
             // Like a managed provider: publish the probe, let enrichment publish its result,
             // then return the probe after a slow tail such as ACP's refreshMethods.
@@ -2859,13 +2591,6 @@ it.layer(
             displayName: undefined,
             enabled: true,
             snapshot: {
-              resolveMaintenance: () =>
-                Effect.succeed(
-                  makeManualOnlyProviderMaintenanceCapabilities({
-                    provider: openCodeDriver,
-                    packageName: null,
-                  }),
-                ),
               getSnapshot: Effect.succeed(initialProvider),
               refresh: Effect.succeed(authoritativeProvider),
               streamChanges: Stream.fromPubSub(changes),
@@ -2963,13 +2688,6 @@ it.layer(
           displayName: undefined,
           enabled: true,
           snapshot: {
-            resolveMaintenance: () =>
-              Effect.succeed(
-                makeManualOnlyProviderMaintenanceCapabilities({
-                  provider: codexDriver,
-                  packageName: null,
-                }),
-              ),
             getSnapshot: Effect.succeed(cachedProvider),
             refresh: Effect.die(new Error("simulated refresh failure")),
             streamChanges: Stream.empty,
@@ -3022,38 +2740,6 @@ it.layer(
         }).pipe(Effect.provide(runtimeServices));
       }),
     );
-
-    describe("update results across refreshes", () => {
-      const instanceId = ProviderInstanceId.make("codex");
-
-      it.effect.each([
-        { status: "unchanged", advisory: "current", retired: true },
-        { status: "unchanged", advisory: "behind_latest", retired: false },
-        { status: "running", advisory: "current", retired: false },
-      ] as const)(
-        "a $status update result is retired: $retired when a refresh reports the provider $advisory",
-        ({ status, advisory, retired }) =>
-          Effect.gen(function* () {
-            const snapshot = yield* Ref.make<ServerProvider>(codexUpdateSnapshot("behind_latest"));
-            const runtimeServices = yield* buildRegistryOverSnapshot(snapshot);
-
-            yield* Effect.gen(function* () {
-              const registry = yield* ProviderRegistry.ProviderRegistry;
-              const state = makeUpdateState(status);
-              yield* registry.setProviderMaintenanceActionState({
-                instanceIds: [instanceId],
-                action: "update",
-                state,
-              });
-              yield* Ref.set(snapshot, codexUpdateSnapshot(advisory));
-
-              const [refreshed] = yield* registry.refresh(ProviderDriverKind.make("codex"));
-
-              expect(refreshed?.updateState).toEqual(retired ? undefined : state);
-            }).pipe(Effect.provide(runtimeServices));
-          }),
-      );
-    });
 
     it.effect("re-probes when settings change the codex binaryPath", () =>
       Effect.gen(function* () {
@@ -3116,7 +2802,6 @@ it.layer(
               ProviderEventLoggers.NoOpProviderEventLoggers,
             ),
           ),
-          Layer.provideMerge(ProviderLatestVersions.layer),
           Layer.provideMerge(McpProviderSessions.layer),
           Layer.provideMerge(ModelManifest.layerTest),
           Layer.provideMerge(ResetCreditCoordinator.layerTest),

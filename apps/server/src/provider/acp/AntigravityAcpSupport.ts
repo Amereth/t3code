@@ -715,7 +715,6 @@ export const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravity
       Effect.repeat({ schedule: Schedule.spaced("250 millis"), while: (ready) => !ready }),
       Effect.timeoutOption("10 seconds"),
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(FetchHttpClient.layer),
     );
   },

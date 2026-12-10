@@ -893,7 +893,6 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const canPipelineDirectSocket = (prepared: PreparedConnection | null) =>
     supervisor.openingSession !== undefined &&
     prepared !== null &&
-    prepared.target._tag !== "RelayConnectionTarget" &&
     descriptorShellIdentity(prepared.descriptor) !== null;
   const earlyLoad = yield* SynchronizedRef.make<EarlyShellLoad | null>(null);
   const useEarlyLoad = (prepared: PreparedConnection | null, claim?: RpcSession) =>
@@ -1336,8 +1335,6 @@ function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boo
 export function createEnvironmentShellSummaryAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
-  /** `createWorkspaceConnectionAtoms`'s machines that the workspace does not wait for. */
-  readonly leftOutEnvironmentIdsAtom: Atom.Atom<ReadonlySet<EnvironmentId>>;
 }) {
   let previousSummary = EMPTY_ENVIRONMENT_SHELL_SUMMARY;
   return Atom.make((get) => {
@@ -1347,13 +1344,10 @@ export function createEnvironmentShellSummaryAtom(input: {
 
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const state = get(input.shellStateValueAtom(environmentId));
-      // Each retry leaves the shell synchronizing. A machine the workspace leaves out is not
-      // waited for; its cached rows still count.
-      if (!get(input.leftOutEnvironmentIdsAtom).has(environmentId)) {
-        hasSynchronizingShell ||= state.status === "synchronizing";
-        if (firstError === null) {
-          firstError = Option.getOrNull(state.error);
-        }
+      // Each retry leaves the shell synchronizing.
+      hasSynchronizingShell ||= state.status === "synchronizing";
+      if (firstError === null) {
+        firstError = Option.getOrNull(state.error);
       }
       if (Option.isNone(state.snapshot)) {
         continue;

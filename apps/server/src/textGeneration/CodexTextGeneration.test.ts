@@ -322,7 +322,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           { name: "already-off", enabled: false },
         ],
         requireArg:
-          'exec --config mcp_servers={"augmenter"={enabled=false},"my.server"={enabled=false}} --config developer_instructions="Use',
+          '--config mcp_servers={"augmenter"={enabled=false},"my.server"={enabled=false}} --config developer_instructions="Use',
       },
       (textGeneration) =>
         Effect.gen(function* () {
@@ -568,13 +568,13 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         textGeneration: TextGeneration.TextGeneration.of({
           generateCommitMessage: () => Effect.die("unused"),
           generatePrContent: () => Effect.die("unused"),
-          generateBranchName: () => Effect.die("unused"),
           generateReviewGuide: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
-          generateThreadTitle: (input) =>
+          generateThreadTitle: () => Effect.die("unused"),
+          generateBranchName: (input) =>
             Effect.sync(() => {
               calls.push(input.modelSelection);
-              return { title: "Generated title" };
+              return { branch: "generated" };
             }),
         }),
       };
@@ -612,10 +612,9 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       ),
     );
     const generated = yield* service
-      .generateThreadTitle({
+      .generateBranchName({
         cwd: "/tmp",
         message: "hello",
-        linkedContext: "",
         modelSelection:
           primaryState === "disabled, thread default model cannot generate text"
             ? threadDefault
@@ -628,7 +627,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       expect(calls).toEqual([]);
       return;
     }
-    expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
+    expect(generated).toEqual(Exit.succeed({ branch: "generated" }));
     expect(calls).toEqual([
       primaryState === "ready" ||
       primaryState === "pending" ||
@@ -644,6 +643,131 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
             }
           : threadDefault,
     ]);
+  }),
+);
+
+const THREAD_TITLE_CASES = [
+  {
+    name: "uses the thread provider's lightweight model",
+    driver: "claudeAgent",
+    model: "claude-opus-5-5",
+    expected: "claude-haiku-5-5",
+  },
+  {
+    name: "keeps the thread's model when the lightweight one cannot generate text",
+    driver: "claudeAgent",
+    model: "claude-opus-5-5",
+    lightweightUnsupported: true,
+    expected: "claude-opus-5-5",
+  },
+  {
+    name: "keeps the thread's model when the lightweight one is another upstream",
+    driver: "opencode",
+    model: "anthropic/claude-sonnet-4-5",
+    expected: "anthropic/claude-sonnet-4-5",
+  },
+  {
+    name: "skips the title instead of using another provider",
+    driver: "fx",
+    model: "default",
+    textGenerationUnsupported: true,
+    expected: undefined,
+  },
+] as const;
+
+it.effect.each(THREAD_TITLE_CASES)("thread titles: $name", (testCase) =>
+  Effect.gen(function* () {
+    const calls: ModelSelection[] = [];
+    const threadInstance = ProviderInstanceId.make("thread_provider");
+    const instances: ProviderInstance[] = [
+      [threadInstance, ProviderDriverKind.make(testCase.driver)] as const,
+      [ProviderInstanceId.make("codex"), ProviderDriverKind.make("codex")] as const,
+    ].map(([instanceId, driver]) => {
+      const lightweight = DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[driver];
+      const snapshot: ServerProvider = {
+        instanceId,
+        driver,
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        version: null,
+        checkedAt: "1970-01-01T00:00:00Z",
+        models:
+          "lightweightUnsupported" in testCase && lightweight !== undefined
+            ? [
+                {
+                  slug: lightweight,
+                  name: lightweight,
+                  isCustom: false,
+                  supportsTextGeneration: false,
+                  capabilities: null,
+                },
+              ]
+            : [],
+        slashCommands: [],
+        skills: [],
+        ...("textGenerationUnsupported" in testCase && instanceId === threadInstance
+          ? { supportsTextGeneration: false }
+          : {}),
+      };
+      return {
+        instanceId,
+        driverKind: driver,
+        continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+        displayName: undefined,
+        enabled: true,
+        snapshot: { getSnapshot: Effect.succeed(snapshot) } as ProviderInstance["snapshot"],
+        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+        textGeneration: TextGeneration.TextGeneration.of({
+          generateCommitMessage: () => Effect.die("unused"),
+          generatePrContent: () => Effect.die("unused"),
+          generateBranchName: () => Effect.die("unused"),
+          generateReviewGuide: () => Effect.die("unused"),
+          generateTranscriptionPostProcessing: () => Effect.die("unused"),
+          generateThreadTitle: (input) =>
+            Effect.sync(() => {
+              calls.push(input.modelSelection);
+              return { title: "Generated title" };
+            }),
+        }),
+      };
+    });
+    const service = yield* TextGeneration.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+            listInstances: Effect.succeed(instances),
+            getInstance: (id) =>
+              Effect.succeed(instances.find((instance) => instance.instanceId === id)),
+          }),
+          ServerSettings.layerTest({}),
+          Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
+          Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
+            resolveLink: () => Effect.die("unused"),
+          }),
+          ProviderInstallationGate.layer,
+        ),
+      ),
+    );
+    const generated = yield* service
+      .generateThreadTitle({
+        cwd: "/tmp",
+        message: "hello",
+        linkedContext: "",
+        modelSelection: {
+          instanceId: threadInstance,
+          model: testCase.model,
+          options: [{ id: "effort", value: "high" }],
+        },
+      })
+      .pipe(Effect.exit);
+    expect(Exit.isSuccess(generated)).toBe(testCase.expected !== undefined);
+    expect(calls).toEqual(
+      testCase.expected === undefined
+        ? []
+        : [{ instanceId: threadInstance, model: testCase.expected }],
+    );
   }),
 );
 

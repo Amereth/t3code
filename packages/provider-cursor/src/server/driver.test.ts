@@ -173,6 +173,8 @@ it.layer(layerTest)("CursorDriver", (it) => {
           Effect.provideService(HttpClient.HttpClient, client),
         );
         expect((yield* recreated.snapshot.refresh).auth.status).toBe("authenticated");
+        // Account usage needs the instance's usage access opt-in.
+        expect(requests.some(({ url }) => url.startsWith("https://api2.cursor.sh/"))).toBe(false);
         yield* instance.auth!.logout(Effect.void);
         expect(closed).toBe(1);
         expect((yield* instance.snapshot.getSnapshot).auth.status).toBe("unauthenticated");

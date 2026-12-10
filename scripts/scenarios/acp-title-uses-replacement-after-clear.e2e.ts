@@ -73,9 +73,6 @@ test(
               },
             },
           });
-          yield* client["server.updateSettings"]({
-            patch: { textGenerationModelSelection: { instanceId, model: "default" } },
-          });
           yield* client.subscribeServerConfig({}).pipe(
             Stream.filter((event) =>
               (event.type === "snapshot"
@@ -84,9 +81,7 @@ test(
                   ? event.payload.providers
                   : []
               ).some(
-                (provider) =>
-                  provider.instanceId === "devReplay" &&
-                  provider.models.some((model) => model.slug === "multi-turn"),
+                (provider) => provider.instanceId === instanceId && provider.status === "ready",
               ),
             ),
             Stream.runHead,
@@ -94,10 +89,13 @@ test(
         }).pipe(Effect.scoped),
       );
 
+      // Titles come from the thread's own provider.
       const thread = await t3.thread({
         project,
         title: "Earlier work",
         messages: ["Fix the bug that happens when signing out."],
+        provider: instanceId,
+        model: "default",
       });
       await t3.open(thread);
       await screen.getByRole("button", "Thread actions for Earlier work").tap();

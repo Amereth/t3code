@@ -136,7 +136,6 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
         }),
       state: Effect.succeed({ ...state, driver: ProviderDriverKind.make("codex") }),
       changes: Stream.succeed({ ...state, driver: ProviderDriverKind.make("codex") }),
-      checkForUpdate: Effect.void,
       remove: (paths) =>
         Effect.sync(() => {
           protectedPaths = paths ?? [];
@@ -146,11 +145,6 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
     Layer.mock(AntigravityInstallation.AntigravityInstallation)({
       managedDirectory: "/unused-managed-runtime",
       supported: true,
-      latestVersion: Effect.succeed(null),
-      latestVersionChanges: Stream.succeed(null),
-      checkForUpdate: Effect.void,
-      fetchChannelVersion: Effect.succeed(null),
-      invalidateUpdateCheck: Effect.void,
       start: Effect.sync(() => {
         calls.push("start");
         return { ...state, operationId: "install-1", phase: "downloading" as const };
@@ -214,7 +208,7 @@ describe("provider installation routing", () => {
     ({ phase, enabled, checkFails, expectedChecks }) =>
       Effect.gen(function* () {
         let checks = 0;
-        // No client starts this install: the provider update flow runs the installer itself.
+        // No client subscription is needed: the server observes the install itself.
         const harness = yield* makeHarness({
           installStates: [
             installed("install-1", "downloading"),

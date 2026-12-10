@@ -1,7 +1,7 @@
 /**
- * MCP server icons for Settings → Tools, sent as data URLs so clients load no arbitrary hosts. A
- * server T3 is signed in to is asked for the icon it advertises (`serverInfo.icons`, over
- * `effect/ai`'s McpClient); otherwise, or failing that, the configured address's favicon.
+ * MCP server icons for Settings → Tools, sent as data URLs so clients load no arbitrary hosts. Only
+ * a server T3 is signed in to is asked, for the icon it advertises (`serverInfo.icons`, over
+ * `effect/ai`'s McpClient). No favicon is fetched: that would contact sites T3 doesn't otherwise use.
  */
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -11,7 +11,6 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { McpClient, McpProtocol } from "effect/ai";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { getDomain } from "tldts";
 
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 
@@ -48,19 +47,6 @@ const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
   });
 
 /**
- * The server's own address, port included, then its registrable domain on the default port
- * (for `example.com:8443` too):
- * `mcp.axiom.co` serves no favicon, `axiom.co` does, and `mcp.example.co.uk` falls back to
- * `example.co.uk`, never `co.uk`.
- */
-export function faviconCandidates(url: URL): ReadonlyArray<string> {
-  const own = `${url.protocol}//${url.host}/favicon.ico`;
-  const domain = getDomain(url.hostname);
-  const fallback = domain === null ? undefined : `${url.protocol}//${domain}/favicon.ico`;
-  return fallback === undefined || fallback === own ? [own] : [own, fallback];
-}
-
-/**
  * Where a redirect may go: only within the origin it came from. Another site's name can resolve to
  * a private address, so an icon behind a cross-site redirect is simply not shown.
  */
@@ -72,13 +58,12 @@ export class McpServerIcons extends Context.Service<
   McpServerIcons,
   {
     /**
-     * A data URL for the server at this address, or undefined when it shows none. `headers` are
-     * the ones an MCP request to it carries once signed in, T3's token included: with them, the
-     * icon it advertises comes first.
+     * A data URL for the icon the server at this address advertises, or undefined when it shows
+     * none. `headers` are the ones an MCP request to it carries once signed in, T3's token included.
      */
     readonly iconFor: (
       url: string,
-      headers?: Readonly<Record<string, string>>,
+      headers: Readonly<Record<string, string>>,
     ) => Effect.Effect<string | undefined>;
   }
 >()("t3/mcp/McpServerIcons") {}
@@ -87,10 +72,9 @@ const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const cache = new Map<string, { readonly at: number; readonly icon: string | undefined }>();
 
-  const get = (url: string, headers?: Readonly<Record<string, string>>) =>
-    http.execute(HttpClientRequest.get(url, headers === undefined ? {} : { headers })).pipe(
+  const get = (url: string, headers: Readonly<Record<string, string>>) =>
+    http.execute(HttpClientRequest.get(url, { headers })).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     );
 
@@ -98,7 +82,7 @@ const make = Effect.gen(function* () {
   /** `headers` go only with requests to the address's own origin, which redirects keep to. */
   const image = Effect.fn("McpServerIcons.image")(function* (
     address: string,
-    headers?: Readonly<Record<string, string>>,
+    headers: Readonly<Record<string, string>>,
   ) {
     let url = new URL(address);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -145,7 +129,6 @@ const make = Effect.gen(function* () {
     Effect.scoped,
     Effect.provideService(HttpClient.HttpClient, http),
     // The address and token are the user's; neither goes into traces.
-    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Effect.orElseSucceed(() => undefined),
   );
@@ -169,18 +152,11 @@ const make = Effect.gen(function* () {
   };
 
   const lookUp = Effect.fn("McpServerIcons.lookUp")(
-    function* (destination: URL, headers: Readonly<Record<string, string>> | undefined) {
-      if (headers !== undefined) {
-        const source = yield* advertised(destination, headers);
-        const icon =
-          source === undefined ? undefined : yield* advertisedImage(destination, source, headers);
-        if (icon !== undefined) return icon;
-      }
-      for (const candidate of faviconCandidates(destination)) {
-        const icon = yield* image(candidate).pipe(Effect.orElseSucceed(() => undefined));
-        if (icon !== undefined) return icon;
-      }
-      return undefined;
+    function* (destination: URL, headers: Readonly<Record<string, string>>) {
+      const source = yield* advertised(destination, headers);
+      return source === undefined
+        ? undefined
+        : yield* advertisedImage(destination, source, headers);
     },
     // The whole lookup, body reads included: a server that stalls gets no icon, not a hung list.
     Effect.timeout(LOOKUP_TIMEOUT),
@@ -189,12 +165,10 @@ const make = Effect.gen(function* () {
 
   const iconFor = Effect.fn("McpServerIcons.iconFor")(function* (
     url: string,
-    headers?: Readonly<Record<string, string>>,
+    headers: Readonly<Record<string, string>>,
   ) {
     const now = yield* Clock.currentTimeMillis;
-    // Signed in or not finds a different icon, so each has its own entry.
-    const key = `${headers === undefined ? "public" : "signed-in"}\n${url}`;
-    const cached = cache.get(key);
+    const cached = cache.get(url);
     if (
       cached !== undefined &&
       now - cached.at < (cached.icon === undefined ? MISSING_TTL_MS : FOUND_TTL_MS)
@@ -205,7 +179,7 @@ const make = Effect.gen(function* () {
     const destination = parseCredentialDestination(url);
     if (destination === undefined) return undefined;
     const icon = yield* lookUp(destination, headers);
-    cache.set(key, { at: now, icon });
+    cache.set(url, { at: now, icon });
     return icon;
   });
 

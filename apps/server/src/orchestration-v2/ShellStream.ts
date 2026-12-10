@@ -19,7 +19,6 @@ import {
   OrchestrationProjectShell as ProjectShellSchema,
   OrchestrationV2ThreadShell as ThreadShellSchema,
 } from "@t3tools/contracts";
-import { turnItemCanChangeUserWait } from "@t3tools/shared/agentAwareness";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - a synchronous digest of a few project rows.
 import * as NodeCrypto from "node:crypto";
@@ -583,6 +582,14 @@ const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
   "thread.model-selection-updated",
   "thread.provider-switched",
 ]);
+
+/**
+ * Turn items that can start or end a subagent's user-only wait: its secret or link card, or a user
+ * message that moves past a link card. Dropping them would keep the parent's "Input needed" from
+ * ever appearing or clearing.
+ */
+const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
+  item.type === "secret_request" || item.type === "link_request" || item.type === "user_message";
 
 /**
  * Transcript updates a subagent's shell row skips; a focused subagent receives them through its

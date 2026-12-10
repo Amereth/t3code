@@ -10,7 +10,6 @@ import type * as EffectCodexSchema from "effect-codex-app-server/schema";
 
 import {
   mcpToolPresentation as integrationToolPresentation,
-  normalizeMcpHttpUrl as normalizedHttpUrl,
   normalizeMcpText as normalizedDisplayName,
 } from "@t3tools/provider-core/server/mcpToolPresentation";
 
@@ -141,27 +140,6 @@ export const mcpToolPresentation = Effect.fn("CodexToolPresentation.mcpToolPrese
     const appContext = asUnknownRecord(item.appContext);
     const sourceLogo = themedLogoIcon(surface, sourceMetadata, appContext);
     if (surface?.kind === "browserUse") {
-      const screenshot = asUnknownRecord(surface.screenshot);
-      const browserUse = asUnknownRecord(metadata?.browser_use);
-      const openTabs = Array.isArray(surface.openTabs) ? surface.openTabs : [];
-      const latestOpenTab = openTabs
-        .toReversed()
-        .map(asUnknownRecord)
-        .find((tab) => normalizedHttpUrl(tab?.url) !== undefined);
-      const selectedPage = [
-        { record: screenshot, url: screenshot?.pageUrl },
-        { record: browserUse, url: browserUse?.url },
-        { record: latestOpenTab, url: latestOpenTab?.url },
-      ]
-        .map((candidate) => ({ ...candidate, pageUrl: normalizedHttpUrl(candidate.url) }))
-        .find((candidate) => candidate.pageUrl !== undefined);
-      const pageUrl = selectedPage?.pageUrl;
-      const faviconUrl = normalizedImageUrl(
-        selectedPage?.record?.faviconUrl ?? selectedPage?.record?.favIconUrl,
-      );
-      const faviconUrlDark = normalizedImageUrl(
-        selectedPage?.record?.faviconUrlDark ?? selectedPage?.record?.favIconUrlDark,
-      );
       const name =
         browserDisplayName(appContext?.appName) ??
         browserDisplayName(surface.browserFamily) ??
@@ -172,18 +150,9 @@ export const mcpToolPresentation = Effect.fn("CodexToolPresentation.mcpToolPrese
         sourceLogo ??
         (nativeBrowserIcon ? ({ _tag: "native-app", app: nativeBrowserIcon } as const) : undefined);
       const sourceKeyPart = normalizedSourceKeyPart(name) || "browser";
+      // No page icon: drawing the site's favicon would load it from that site.
       return {
         toolSurface: "browser",
-        ...(pageUrl
-          ? {
-              toolIcon: {
-                _tag: "website",
-                pageUrl,
-                ...(faviconUrl ? { faviconUrl } : {}),
-                ...(faviconUrlDark ? { faviconUrlDark } : {}),
-              } as const,
-            }
-          : {}),
         toolSource: {
           key: `browser-use:${sourceKeyPart}`,
           name,

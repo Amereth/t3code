@@ -1,8 +1,14 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProjectId,
+  ProviderInstanceId,
+  ServerProvider,
+} from "@t3tools/contracts";
 import {
+  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   isProviderAvailable,
   isProviderTextGenerationCapable,
   resolveProjectProviderInstanceEnabled,
@@ -45,7 +51,6 @@ type TextGenerationOp =
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
-  | "generateThreadTitle"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
 
@@ -69,6 +74,39 @@ const resolveInstance = (
 
 // Review guides investigate the checkout read-only; the other drivers reject that request.
 const INVESTIGATING_DRIVERS = new Set(["codex", "claudeAgent"]);
+
+const modelUpstream = (model: string) => (model.includes("/") ? model.split("/")[0] : "");
+
+/** Titles stay on the thread's provider: its lightweight model when usable, else the thread's model. */
+function threadTitleModelSelection(
+  provider: ServerProvider,
+  thread: ModelSelection,
+  now: number,
+): ModelSelection | undefined {
+  if (
+    !provider.enabled ||
+    !isProviderAvailable(provider) ||
+    !isProviderTextGenerationCapable(provider) ||
+    (provider.status === "error" &&
+      (!provider.installed || provider.auth.status === "unauthenticated"))
+  ) {
+    return undefined;
+  }
+  const lightweight = DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[provider.driver];
+  const model = [
+    // An `opencode/…` lightweight model on an `anthropic/…` thread would reach a second vendor.
+    lightweight !== undefined && modelUpstream(lightweight) === modelUpstream(thread.model)
+      ? lightweight
+      : undefined,
+    thread.model,
+  ].find(
+    (candidate) =>
+      candidate !== undefined &&
+      provider.models.find((entry) => entry.slug === candidate)?.supportsTextGeneration !== false &&
+      !exhaustedUsageWindow(provider, now, candidate),
+  );
+  return model === undefined ? undefined : { instanceId: thread.instanceId, model };
+}
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -217,27 +255,40 @@ export const make = Effect.gen(function* () {
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
       );
     }),
-    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
-      return generate(
-        "generateThreadTitle",
-        input.modelSelection,
-        input.projectId,
-        (textGeneration, modelSelection) =>
-          Effect.gen(function* () {
-            const linkedContext =
-              input.linkedContext ??
-              (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
-                Effect.provideService(
-                  SourceControlProviderRegistry.SourceControlProviderRegistry,
-                  sourceControl,
-                ),
-              ));
-            return yield* textGeneration.generateThreadTitle({
-              ...input,
-              linkedContext,
-              modelSelection,
-            });
-          }),
+    // Never falls back to another instance: that would send the thread to a second vendor.
+    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function* (input) {
+      const instance = yield* registry.getInstance(input.modelSelection.instanceId);
+      const modelSelection =
+        instance === undefined
+          ? undefined
+          : threadTitleModelSelection(
+              yield* instance.snapshot.getSnapshot,
+              input.modelSelection,
+              DateTime.toEpochMillis(yield* DateTime.now),
+            );
+      if (instance === undefined || modelSelection === undefined) {
+        return yield* new TextGenerationError({
+          operation: "generateThreadTitle",
+          detail: "This thread's provider can't generate titles right now.",
+        });
+      }
+      return yield* installationGate.execute(
+        instance.instanceId,
+        Effect.gen(function* () {
+          const linkedContext =
+            input.linkedContext ??
+            (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
+              Effect.provideService(
+                SourceControlProviderRegistry.SourceControlProviderRegistry,
+                sourceControl,
+              ),
+            ));
+          return yield* instance.textGeneration.generateThreadTitle({
+            ...input,
+            linkedContext,
+            modelSelection,
+          });
+        }),
       );
     }),
   });

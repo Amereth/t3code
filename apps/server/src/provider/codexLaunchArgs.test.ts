@@ -56,6 +56,8 @@ describe("codexAppServerArgs", () => {
       "app-server",
       "-c",
       "thread_unload_delay_secs=0",
+      "-c",
+      "analytics.enabled=false",
       ...row.expected,
     ]);
   });

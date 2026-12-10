@@ -1,35 +1,27 @@
 name: Mobile EAS Production
 
-# Production builds and OTA updates run from CI (Linux) — never from a laptop.
-# Under the fingerprint runtime-version policy the fingerprint must be computed
-# in the same OS/pnpm as the EAS build; a macOS `eas build` computes a different
-# fingerprint (platform-specific deps + pnpm version) and errors. On this Linux
-# runner, with corepack pinning pnpm 10.24 in eas.json, local == build.
+# Production builds run from CI (Linux) — never from a laptop. The fingerprint
+# must be computed in the same OS/pnpm as the EAS build; a macOS `eas build`
+# computes a different fingerprint (platform-specific deps + pnpm version). On
+# this Linux runner, with corepack pinning pnpm 10.24 in eas.json, local == build.
 #
-# Every merge reconciles native fingerprints and publishes matching OTAs.
-# Store builds run here with `eas build --local` on Blacksmith (the android and
-# ios jobs). Local builds never appear in `eas build:list`, so each finished build
+# The app ships no OTA updates. Every merge reconciles native fingerprints and
+# cuts a store build when a fingerprint or app version has none yet. Store
+# builds run here with `eas build --local` on Blacksmith (the android and ios
+# jobs). Local builds never appear in `eas build:list`, so each finished build
 # pushes a mobile-android-build/<version>/<fingerprint> or
 # mobile-ios-build/<profile>/<version>/<fingerprint> tag that the reconcile reads.
 # iOS prereleases use the testflight profile (3.0.0); App Store binaries use
-# production and the committed app version, built manually. Both receive OTAs
-# for their own major version. Android continues using production automatically.
+# production and the committed app version, built manually. Android continues
+# using production automatically.
 # TestFlight beta review may still be required for subsequent builds.
 # Hold native-change PRs (the "📱 Native Change" label) and merge them as a
 # batch to avoid a store build per PR.
-# workflow_dispatch remains as a manual override for both modes (e.g. to
-# retry an errored build or force an OTA).
+# workflow_dispatch builds and submits (e.g. to ship JavaScript changes or
+# retry an errored build).
 on:
   workflow_dispatch:
     inputs:
-      mode:
-        description: "build (+ auto-submit to TestFlight / Google Play) or update (OTA)"
-        required: true
-        type: choice
-        default: build
-        options:
-          - build
-          - update
       profile:
         description: "production: store release; testflight: iOS 3.0.0 beta"
         required: true
@@ -49,10 +41,6 @@ on:
           - all
       version:
         description: "Optional build version override (blank uses profile default; store overrides are committed)"
-        required: false
-        type: string
-      message:
-        description: "OTA update message (mode=update only)"
         required: false
         type: string
   push:
@@ -75,12 +63,12 @@ permissions:
 
 jobs:
   production:
-    name: EAS ${{ inputs.profile || 'production' }} ${{ github.event_name == 'push' && 'auto' || inputs.mode }}
+    name: EAS ${{ inputs.profile || 'production' }} ${{ github.event_name == 'push' && 'auto' || 'build' }}
     if: github.repository == 'pingdotgg/t3code'
     runs-on: blacksmith-8vcpu-ubuntu-2404
-    # Serialize runs so OTAs publish in merge order. GitHub keeps at most one
-    # queued job per group, so a burst of merges collapses into one run of the
-    # newest commit — intermediate commits don't need their own OTA.
+    # Serialize runs so builds are decided in merge order. GitHub keeps at most
+    # one queued job per group, so a burst of merges collapses into one run of
+    # the newest commit.
     concurrency:
       group: mobile-eas-production
       cancel-in-progress: false
@@ -168,27 +156,14 @@ jobs:
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
-        run: |
-          eas env:pull production --non-interactive
-          # EAS commands skip dotenv, and the Android fingerprint hashes this
-          # file. Without it every merge misses the build's hash and rebuilds.
-          node --input-type=module <<'NODE'
-          import { appendFileSync, readFileSync } from "node:fs";
-          import { parseEnv } from "node:util";
-          const env = parseEnv(readFileSync(".env.local", "utf8"));
-          const googleServicesFile = env.T3CODE_ANDROID_GOOGLE_SERVICES_FILE;
-          if (!googleServicesFile) {
-            throw new Error("T3CODE_ANDROID_GOOGLE_SERVICES_FILE is missing from the production environment");
-          }
-          appendFileSync(process.env.GITHUB_ENV, `T3CODE_ANDROID_GOOGLE_SERVICES_FILE=${googleServicesFile}\n`);
-          NODE
+        run: eas env:pull production --non-interactive
 
       # Only so the versions and fingerprints below are read from the tree that
       # will be built. This job installs dependencies, so it gets no token that can
       # push: the version job makes the same commit as the Release App afterwards.
       - id: version_override
         name: Apply manual version override
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'build' && inputs.version != '' && inputs.profile != 'testflight'
+        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.version != '' && inputs.profile != 'testflight'
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
@@ -200,7 +175,7 @@ jobs:
           echo "applied=true" >> "$GITHUB_OUTPUT"
 
       - name: Summarize manual build version
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'build'
+        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch'
         working-directory: apps/mobile
         env:
           MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
@@ -221,7 +196,7 @@ jobs:
 
       - id: ios_manual
         name: Queue iOS build (manual)
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'build' && inputs.platform != 'android'
+        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.platform != 'android'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
@@ -243,7 +218,7 @@ jobs:
 
       - id: android_manual
         name: Queue Android build (manual)
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'build' && inputs.platform != 'ios'
+        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.platform != 'ios'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
@@ -258,61 +233,38 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # @expo/fingerprint swallows autolinking errors and returns no Expo module
-      # sources, so native changes stop moving the hash and OTAs reach binaries
-      # that lack them. Refuse to publish any OTA from such a fingerprint.
+      # sources, so native changes stop moving the hash and no store build
+      # follows them. Refuse to reconcile from such a fingerprint.
       - name: Verify fingerprints hash Expo native modules
-        if: steps.expo-token.outputs.present == 'true' && (github.event_name == 'push' || inputs.mode == 'update')
-        working-directory: apps/mobile
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
-          PLATFORM: ${{ inputs.platform || 'all' }}
-        run: |
-          if [ "$PLATFORM" = "all" ]; then platforms="ios android"; else platforms="$PLATFORM"; fi
-          failed=0
-          for platform in $platforms; do
-            # eas-cli prints an environment-loaded notice to stdout before the
-            # JSON even with --json, so discard everything before the document.
-            expo_modules="$(eas fingerprint:generate --platform "$platform" --environment production --json --non-interactive | sed -n '/^{/,$p' | jq --arg reason "expoAutolinking${platform^}" '[.sources[] | select((.reasons // []) | index($reason))] | length')"
-            if [ "${expo_modules:-0}" -eq 0 ]; then
-              failed=1
-              echo ":x: $platform: the native fingerprint hashes no Expo native modules — OTAs and builds skipped" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-          exit "$failed"
-
-      - name: Publish OTA update (manual)
-        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'update'
-        working-directory: apps/mobile
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
-          MOBILE_BUILD_PROFILE: ${{ inputs.profile || 'production' }}
-          OTA_MESSAGE: ${{ inputs.message || format('Production OTA ({0})', github.sha) }}
-        run: |
-          if [ "$MOBILE_BUILD_PROFILE" = "testflight" ]; then
-            T3CODE_MOBILE_VERSION="$(node -p 'require("./eas.json").build.testflight.env.T3CODE_MOBILE_VERSION')"
-            export T3CODE_MOBILE_VERSION
-          fi
-          eas update \
-            --channel production \
-            --environment production \
-            --platform ${{ inputs.platform }} \
-            --message "$OTA_MESSAGE" \
-            --emit-metadata \
-            --non-interactive
-
-      # Reconcile each version separately because the major is in the fingerprint.
-      # Production iOS only receives OTAs here; store binaries are manual releases.
-      # Failed prerelease builds are retried manually, not on every merge.
-      - id: reconcile
-        name: Publish OTA or cut store build
         if: steps.expo-token.outputs.present == 'true' && github.event_name == 'push'
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
         run: |
           failed=0
-          message="$(git log -1 --pretty=%s | head -c 120) ($(git rev-parse --short=9 HEAD))"
-          for target in ios:production ios:testflight android:production; do
+          for platform in ios android; do
+            # eas-cli prints an environment-loaded notice to stdout before the
+            # JSON even with --json, so discard everything before the document.
+            expo_modules="$(eas fingerprint:generate --platform "$platform" --environment production --json --non-interactive | sed -n '/^{/,$p' | jq --arg reason "expoAutolinking${platform^}" '[.sources[] | select((.reasons // []) | index($reason))] | length')"
+            if [ "${expo_modules:-0}" -eq 0 ]; then
+              failed=1
+              echo ":x: $platform: the native fingerprint hashes no Expo native modules — builds skipped" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          exit "$failed"
+
+      # Reconcile each version separately because the major is in the fingerprint.
+      # Production iOS store binaries are manual releases, so only TestFlight and
+      # Android build here. Failed builds are retried manually, not on every merge.
+      - id: reconcile
+        name: Cut store builds
+        if: steps.expo-token.outputs.present == 'true' && github.event_name == 'push'
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
+        run: |
+          failed=0
+          for target in ios:testflight android:production; do
             platform="${target%%:*}"
             profile="${target#*:}"
             unset T3CODE_MOBILE_VERSION
@@ -343,32 +295,10 @@ jobs:
               latest_version="$version"
             fi
 
-            if [ "$finished" -gt 0 ]; then
-              if eas update \
-                --channel production \
-                --environment production \
-                --platform "$platform" \
-                --message "$message" \
-                --emit-metadata \
-                --non-interactive; then
-                echo ":white_check_mark: $platform/$profile: OTA published to production (fingerprint \`$hash\`)" >> "$GITHUB_STEP_SUMMARY"
-                # The next target's export replaces dist; keep this one for the map upload.
-                rm -rf "dist-$platform-$profile" && mv dist "dist-$platform-$profile"
-              else
-                failed=1
-                echo ":x: $platform/$profile: OTA publish failed (fingerprint \`$hash\`)" >> "$GITHUB_STEP_SUMMARY"
-              fi
-            fi
-
-            # Never rebuild the released iOS version automatically.
-            if [ "$target" = "ios:production" ]; then
-              continue
-            fi
-
             reason=""
             if [ "$finished" -eq 0 ] && [ "$active" -eq 0 ]; then
               if [ "$errored" -gt 0 ]; then
-                echo ":x: $platform/$profile: the build for fingerprint \`$hash\` errored — retry with workflow_dispatch mode=build profile=$profile platform=$platform" >> "$GITHUB_STEP_SUMMARY"
+                echo ":x: $platform/$profile: the build for fingerprint \`$hash\` errored — retry with workflow_dispatch profile=$profile platform=$platform" >> "$GITHUB_STEP_SUMMARY"
                 failed=1
                 continue
               fi
@@ -379,7 +309,7 @@ jobs:
 
             if [ -z "$reason" ]; then
               if [ "$finished" -eq 0 ]; then
-                echo ":hourglass: $platform/$profile: build for fingerprint \`$hash\` is in progress — OTA resumes on the next merge after it finishes" >> "$GITHUB_STEP_SUMMARY"
+                echo ":hourglass: $platform/$profile: build for fingerprint \`$hash\` is in progress" >> "$GITHUB_STEP_SUMMARY"
               fi
               continue
             fi
@@ -405,21 +335,6 @@ jobs:
             echo ":building_construction: ios/$profile: building and submitting $version in the iOS store build job ($reason)" >> "$GITHUB_STEP_SUMMARY"
           done
           exit "$failed"
-
-      # Lets the relay symbolicate crash stacks from the updates published
-      # above. A step of its own so the R2 credentials reach only this script,
-      # not `eas update` and the dependencies it runs. Never fails the job.
-      - name: Upload OTA source maps
-        if: ${{ !cancelled() && steps.expo-token.outputs.present == 'true' }}
-        working-directory: apps/mobile
-        env:
-          MOBILE_SOURCEMAPS_R2: ${{ secrets.MOBILE_SOURCEMAPS_R2 }}
-        run: |
-          for dir in dist dist-*; do
-            if [ -f "$dir/eas-update-metadata.json" ]; then
-              node scripts/upload-sourcemaps.mts ota "$dir"
-            fi
-          done
 
   # Commits a store version override as the Release App. It installs nothing and
   # runs no dependency code, so that token never shares a runner with any. It
@@ -471,12 +386,12 @@ jobs:
 
   # Each store build runs in mobile-eas-production-build.yml, whose record job
   # alone gets the token that pushes the tag. The group covers both of its jobs,
-  # and being its own group keeps later OTAs from waiting on a build.
+  # and being its own group keeps later runs from waiting on a build.
   android:
     name: Android store build
     needs: [production, version]
-    # Skipped when the production job failed: no store build after a failed OTA.
-    # The version job is skipped unless there is an override.
+    # Skipped when the production job failed. The version job is skipped unless
+    # there is an override.
     if: ${{ !cancelled() && needs.production.result == 'success' && needs.version.result != 'failure' && needs.production.outputs.android_build == 'true' }}
     concurrency:
       group: mobile-android-store-build
@@ -491,13 +406,12 @@ jobs:
       tag: mobile-android-build/${{ needs.production.outputs.android_version }}/${{ needs.production.outputs.android_fingerprint }}
     secrets:
       EXPO_PRODUCTION_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
-      MOBILE_SOURCEMAPS_R2: ${{ secrets.MOBILE_SOURCEMAPS_R2 }}
 
   ios:
     name: iOS store build
     needs: [production, version]
-    # Skipped when the production job failed: no store build after a failed OTA.
-    # The version job is skipped unless there is an override.
+    # Skipped when the production job failed. The version job is skipped unless
+    # there is an override.
     if: ${{ !cancelled() && needs.production.result == 'success' && needs.version.result != 'failure' && needs.production.outputs.ios_build == 'true' }}
     concurrency:
       group: mobile-ios-store-build
@@ -512,4 +426,3 @@ jobs:
       tag: mobile-ios-build/${{ needs.production.outputs.ios_profile }}/${{ needs.production.outputs.ios_version }}/${{ needs.production.outputs.ios_fingerprint }}
     secrets:
       EXPO_PRODUCTION_TOKEN: ${{ secrets.EXPO_PRODUCTION_TOKEN }}
-      MOBILE_SOURCEMAPS_R2: ${{ secrets.MOBILE_SOURCEMAPS_R2 }}

@@ -7,15 +7,17 @@ import {
 
 import { windowsAdmx } from "./policyTemplates.ts";
 
-it("gives every registry value the Windows reader accepts a Group Policy control", () => {
+it("gives every registry value the Windows reader accepts a Group Policy control, except retired ones", () => {
   const admx = windowsAdmx();
-  for (const name of Object.keys(WINDOWS_POLICY_VALUES)) {
-    assert.include(admx, `valueName="${name}"`);
+  const retired = (path: ReadonlyArray<string>) =>
+    path[1] === "updates" || path[1] === "connect" || path[1] === "telemetry";
+  for (const [name, { path }] of Object.entries(WINDOWS_POLICY_VALUES)) {
+    if (!retired(path)) assert.include(admx, `valueName="${name}"`);
   }
   for (const key of Object.keys(WINDOWS_POLICY_LISTS)) {
     assert.include(admx, `key="SOFTWARE\\Policies\\T3Tools\\T3Code\\${key}"`);
   }
-  for (const name of Object.keys(WINDOWS_POLICY_GROUPS)) {
-    assert.include(admx, `valueName="${name}"`);
+  for (const [name, path] of Object.entries(WINDOWS_POLICY_GROUPS)) {
+    if (!retired(path)) assert.include(admx, `valueName="${name}"`);
   }
 });

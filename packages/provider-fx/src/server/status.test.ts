@@ -205,7 +205,6 @@ describe("checkFxProviderStatus", () => {
         },
         { name: "local", unavailableReason: "The configured provider credential is unavailable." },
       ]);
-      assert.isDefined(draft.versionAdvisory);
     }),
   );
 

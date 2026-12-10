@@ -1,7 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   type ModelCapabilities,
-  ProviderDriverKind,
   type ProviderOptionDescriptor,
   type ServerProviderAuth,
   type ServerProviderModel,
@@ -37,7 +36,6 @@ import {
   spawnAndCollect,
 } from "@t3tools/provider-core/server/snapshotProbe";
 
-const KIRO_DRIVER_KIND = ProviderDriverKind.make("kiro");
 const KIRO_PRESENTATION = {
   displayName: "Kiro",
   showInteractionModeToggle: false,
@@ -84,8 +82,6 @@ const snapshot = (
   agents?: ProviderOptionDescriptor,
 ) =>
   buildServerProvider({
-    // Gives the snapshot its version advisory; Kiro runs no enrichment pass.
-    driver: KIRO_DRIVER_KIND,
     presentation: KIRO_PRESENTATION,
     enabled: settings.enabled,
     checkedAt,
