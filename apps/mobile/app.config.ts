@@ -357,7 +357,8 @@ const config: ExpoConfig = {
         cameraPermission:
           "Allow T3 Code to use your camera to scan pairing QR codes and take photos to attach.",
         microphonePermission: false,
-        barcodeScannerEnabled: true,
+        // Android scans with Google ML Kit, which reports usage to Google. iOS keeps its AVFoundation QR scanner.
+        barcodeScannerEnabled: false,
         recordAudioAndroid: false,
       },
     ],
@@ -401,6 +402,7 @@ const config: ExpoConfig = {
     ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
+    "./plugins/withoutAndroidDocumentScanner.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",
     "./plugins/withAndroidModernAlertDialog.cjs",

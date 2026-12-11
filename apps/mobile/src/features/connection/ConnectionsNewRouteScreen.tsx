@@ -13,7 +13,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
@@ -34,6 +34,9 @@ import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { m } from "../../i18n/messages";
+
+// Android builds leave out expo-camera's ML Kit barcode scanner (see app.config.ts).
+const HAS_QR_SCANNER = Platform.OS !== "android";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
@@ -235,18 +238,22 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
-          <PairingScanCard
-            cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
-            onScan={handleQrScan}
-            onScanPress={() => {
-              void handleScanPress();
-            }}
-          />
+          {HAS_QR_SCANNER ? (
+            <PairingScanCard
+              cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
+              onScan={handleQrScan}
+              onScanPress={() => {
+                void handleScanPress();
+              }}
+            />
+          ) : null}
 
           <View collapsable={false} className="gap-2">
-            <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-              <T>Or enter it</T>
-            </Text>
+            {HAS_QR_SCANNER ? (
+              <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+                <T>Or enter it</T>
+              </Text>
+            ) : null}
             <View
               collapsable={false}
               className={cn(
